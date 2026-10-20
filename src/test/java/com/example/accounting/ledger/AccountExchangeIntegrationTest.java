@@ -158,6 +158,52 @@ class AccountExchangeIntegrationTest {
     }
 
     @Test
+    void overwriteAcceptsOppositeChildDirectionAndDistinctParenthesisNames() throws Exception {
+        UUID owner = UUID.randomUUID();
+        UUID ledgerId = ledgers.create(user(owner), new LedgerRequests.Create(
+                "kingdee-tax-directions", "SME", "2011-17", "CNY",
+                LocalDate.of(2026, 1, 1), false)).id();
+        int originalCount = ledgers.listAccounts(owner, ledgerId).size();
+        byte[] workbook;
+        try (var source = new HSSFWorkbook(); var output = new ByteArrayOutputStream()) {
+            var sheet = source.createSheet("科目列表");
+            String[][] rows = {
+                    {"编码", "名称", "类别", "余额方向"},
+                    {"2221", "应交税费", "流动负债", "贷"},
+                    {"222101", "进项税额（待认证）", "流动负债", "借"},
+                    {"222102", "进项税额(待认证)", "流动负债", "借"}
+            };
+            for (int index = 0; index < rows.length; index++) {
+                var row = sheet.createRow(index);
+                for (int column = 0; column < rows[index].length; column++) {
+                    row.createCell(column).setCellValue(rows[index][column]);
+                }
+            }
+            source.write(output);
+            workbook = output.toByteArray();
+        }
+
+        AccountExchangeService.Preview preview = exchange.preview(owner, ledgerId,
+                AccountExchangeService.Format.KINGDEE, AccountExchangeService.ImportMode.OVERWRITE,
+                new AccountCodeRule(2, 2, 2), "tax-accounts.xls", workbook.length,
+                new ByteArrayInputStream(workbook));
+
+        assertThat(preview.errorCount()).isZero();
+        assertThat(preview.deleteCount()).isEqualTo(originalCount);
+        assertThat(preview.rows()).allMatch(row -> row.issues().isEmpty());
+        assertThat(preview.rows().get(1).cleanedData().get("name")).isEqualTo("进项税额（待认证）");
+        assertThat(preview.rows().get(2).cleanedData().get("name")).isEqualTo("进项税额(待认证)");
+
+        AccountExchangeService.Preview committed = exchange.commit(owner, ledgerId, preview.id());
+        assertThat(committed.status()).isEqualTo("COMMITTED");
+        assertThat(committed.deleteCount()).isEqualTo(originalCount);
+        assertThat(committed.insertCount()).isEqualTo(3);
+        assertThat(ledgers.listAccounts(owner, ledgerId)).hasSize(3)
+                .extracting(LedgerResponses.Account::normalBalance)
+                .contains("CREDIT", "DEBIT");
+    }
+
+    @Test
     void rejectsSameNameAccountsWithinTheSameParentAndImportsDistinctNames() throws Exception {
         UUID owner = UUID.randomUUID();
         UUID ledgerId = ledgers.create(user(owner), new LedgerRequests.Create(

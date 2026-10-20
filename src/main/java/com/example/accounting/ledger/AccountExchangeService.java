@@ -295,16 +295,10 @@ public class AccountExchangeService {
                 ParsedAccount fileParent = byCode.get(inferredParent);
                 String parentCategory = fileParent != null ? fileParent.cleaned().get("category")
                         : existingAccounts.containsKey(inferredParent) ? existingAccounts.get(inferredParent).category() : null;
-                String parentNormalBalance = fileParent != null ? fileParent.cleaned().get("normalBalance")
-                        : existingAccounts.containsKey(inferredParent) ? existingAccounts.get(inferredParent).normalBalance() : null;
 
                 if (parentCategory != null && !account.cleaned().get("category").isBlank()
                         && !parentCategory.equals(account.cleaned().get("category"))) {
                     account.issues().add("ERROR:CATEGORY_PARENT_MISMATCH");
-                }
-                if (parentNormalBalance != null && !account.cleaned().get("normalBalance").isBlank()
-                        && !parentNormalBalance.equals(account.cleaned().get("normalBalance"))) {
-                    account.issues().add("ERROR:NORMAL_BALANCE_PARENT_MISMATCH");
                 }
             }
 
@@ -371,7 +365,7 @@ public class AccountExchangeService {
                         .filter(candidate -> candidate.id().equals(account.parentId()))
                         .map(LedgerResponses.Account::code).findFirst().orElse("");
                 existingNamesByParent.computeIfAbsent(parentCode, k -> new HashSet<>())
-                        .add(clean(account.name()));
+                        .add(trimName(account.name()));
             }
         }
 
@@ -379,7 +373,7 @@ public class AccountExchangeService {
         Map<String, Set<String>> fileNamesByParent = new HashMap<>();
         for (ParsedAccount account : parsed) {
             String code = account.code();
-            String name = clean(account.cleaned().get("name"));
+            String name = trimName(account.cleaned().get("name"));
             if (name.isBlank()) continue;
 
             String parentCode = rule.levelOf(code) > 1 ? rule.parentCode(code).orElse("") : "";
@@ -851,7 +845,6 @@ public class AccountExchangeService {
             case "PARENT_CODE_MISMATCH" -> "科目“" + accountCode + "”指定的上级科目编码与编码规则层级推断不一致";
             case "PARENT_NOT_FOUND" -> "科目“" + accountCode + "”的上级科目不存在";
             case "CATEGORY_PARENT_MISMATCH" -> "科目“" + accountCode + "”类别必须与上级科目一致";
-            case "NORMAL_BALANCE_PARENT_MISMATCH" -> "科目“" + accountCode + "”余额方向必须与上级科目一致";
             case "USED_ACCOUNT_CANNOT_BECOME_PARENT" -> "上级科目已有业务记录，不可新增子科目";
             case "SAME_NAME_EXISTS" -> "同级已存在同名科目：“" + name + "”";
             case "UNIT_REQUIRED" -> "科目“" + accountCode + "”启用了数量核算，必须填写计量单位";
@@ -1045,7 +1038,7 @@ public class AccountExchangeService {
             default -> "";
         };
         String code = cleanCode(cells.get(0));
-        List<String> adapted = List.of(code, clean(cells.get(1)), "",
+        List<String> adapted = List.of(code, trimName(cells.get(1)), "",
                 category, normal, "ACTIVE", "FALSE", "FALSE", "");
         ParsedAccount parsed = rawParsed(Format.KINGDEE, KINGDEE_HEADERS, adapted);
         Map<String, String> raw = new LinkedHashMap<>();
@@ -1062,7 +1055,7 @@ public class AccountExchangeService {
         }
         int categoryIndex = format == Format.STANDARD ? 3 : 3;
         String code = cleanCode(cells.get(0));
-        String name = clean(cells.get(1));
+        String name = trimName(cells.get(1));
         String parent = cleanCode(cells.get(2));
         String category = clean(cells.get(categoryIndex)).toUpperCase(Locale.ROOT);
         String normal = clean(cells.get(categoryIndex + 1)).toUpperCase(Locale.ROOT);
@@ -1387,6 +1380,10 @@ public class AccountExchangeService {
 
     private String clean(String value) {
         return Normalizer.normalize(value == null ? "" : value, Normalizer.Form.NFKC).trim();
+    }
+
+    private String trimName(String value) {
+        return value == null ? "" : value.strip();
     }
 
     private String cleanCode(String value) {
