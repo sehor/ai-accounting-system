@@ -1,10 +1,10 @@
 # 阶段 0：计划、执行记录与验收基线
 
 - 对应计划章节：4（阶段 0），11（定向验证）。
-- 状态：验收通过待合并。
+- 状态：已合并且验收通过。
 - 分支：codex/review-baseline。
 - main 基线提交：2e7a40da52199464a9c5acf6b44845ee2fa7728f。
-- 已验收修复提交／合并提交：提交后补记。
+- 已验收准备提交：867ea96；合并提交：a2b61ba。
 - 上下文交接：本对话已知压缩 0 次，未触发停止规则。
 
 ## 范围与前置条件
@@ -55,7 +55,10 @@ uv run --with 'psycopg[binary]' python scripts/review_baseline.py --output artif
 
 ## 合并后验证
 
-待提交及本地合并后填写。
+2026-11-09 09:35，在 main 重跑相同脚本（输出 artifacts/review-baseline-main.json），退出码 0。
+来源事实自检通过，四项缺陷结果与分支一致；普通／辅助 190 对 40、年末 120 对 20 的证据均重现。
+graphify update 已完成（AST，无 API 调用），git diff --check 通过。
+main 合并前仍为原基线，无冲突；本次收尾只提交执行记录及该次证据。
 
 ## 下一问题及其前置条件
 

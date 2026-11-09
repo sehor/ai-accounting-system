@@ -1,0 +1,128 @@
+{
+  "timestamp": "2026-11-09T01:35:20.001850+00:00",
+  "database": "ai-accounting-test",
+  "isolation": [
+    {
+      "transaction_isolation": "read committed"
+    }
+  ],
+  "fixtures": {
+    "restore_source": "f16cf3fd-caf5-4250-a659-a901060bf2d3",
+    "restored": "de8d250b-0534-4a6c-b170-8060cfe37c43",
+    "zero_transfer": "d4a74d47-5aca-4bbe-8bb0-b1869f34786d",
+    "closing_restored": "6a4125be-18ee-43bd-a7da-5751a3acf011",
+    "opening_profit": "203c22d6-4e7e-41aa-91ca-4e719ee8a6c9"
+  },
+  "R01_before_post": [
+    {
+      "code": "3001",
+      "expected_debit": "0.00",
+      "expected_credit": "150.00",
+      "account_debit": "0",
+      "account_credit": "0",
+      "dimension_debit": "0",
+      "dimension_credit": "0"
+    },
+    {
+      "code": "5601",
+      "expected_debit": "150.00",
+      "expected_credit": "0.00",
+      "account_debit": "0",
+      "account_credit": "0",
+      "dimension_debit": "0",
+      "dimension_credit": "0"
+    }
+  ],
+  "R01_state_count": [
+    {
+      "n": 0
+    }
+  ],
+  "R01_after_post": [
+    {
+      "code": "3001",
+      "expected_debit": "0.00",
+      "expected_credit": "190.00",
+      "account_debit": "0.00",
+      "account_credit": "40.00",
+      "dimension_debit": "0.00",
+      "dimension_credit": "40.00"
+    },
+    {
+      "code": "5601",
+      "expected_debit": "190.00",
+      "expected_credit": "0.00",
+      "account_debit": "40.00",
+      "account_credit": "0.00",
+      "dimension_debit": "40.00",
+      "dimension_credit": "0.00"
+    }
+  ],
+  "R02": {
+    "generated": {
+      "step": "EXPENSE_TRANSFER",
+      "status": "GENERATED",
+      "amount": "100.00",
+      "voucherId": "2804097c-24b2-4b8c-9404-ab22db1fe594",
+      "inputFingerprint": "2e5bd41a4fc1891f5e3208692514990a94afd7764d1b2db071d13146542fb476",
+      "blockers": [],
+      "updatedAt": "2026-11-09T01:35:23.19555Z"
+    },
+    "zero": {
+      "step": "EXPENSE_TRANSFER",
+      "status": "NOT_REQUIRED",
+      "amount": "0.00",
+      "voucherId": null,
+      "inputFingerprint": "75aab53c6ecb10926fb114faf6454ad511bfa8d87486126e29c95305f2f29ef3",
+      "blockers": [],
+      "updatedAt": "2026-11-09T01:35:23.254063Z"
+    },
+    "old_voucher": [
+      {
+        "id": "2804097c-24b2-4b8c-9404-ab22db1fe594",
+        "status": "POSTED",
+        "deleted_at": null,
+        "source_type": "PERIOD_CLOSING",
+        "source_id": "2fd822a6-36ad-4b84-9ca6-260373872431"
+      }
+    ]
+  },
+  "R06": {
+    "period_closing_setting": [
+      {
+        "n": 0
+      }
+    ],
+    "period_closing_step": [
+      {
+        "n": 0
+      }
+    ]
+  },
+  "R03": {
+    "step": "YEAR_END_PROFIT_TRANSFER",
+    "status": "GENERATED",
+    "amount": "20.00",
+    "voucherId": "12b89d9e-1f62-49ac-9b80-1f8594cdb5f8",
+    "inputFingerprint": "aa70b98ef12682465854bc72f583af8a6fc1e03a0a410fe4b48a8b5b0a118af6",
+    "blockers": [],
+    "updatedAt": "2026-11-09T01:35:23.529783Z"
+  },
+  "cache_baseline": [
+    {
+      "relname": "sub_ledger_checkpoint_state",
+      "n_live_tup": 0,
+      "bytes": 8192
+    },
+    {
+      "relname": "sub_ledger_checkpoint",
+      "n_live_tup": 0,
+      "bytes": 24576
+    },
+    {
+      "relname": "sub_ledger_checkpoint_epoch",
+      "n_live_tup": 33,
+      "bytes": 57344
+    }
+  ]
+}
