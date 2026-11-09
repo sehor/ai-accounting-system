@@ -1,0 +1,101 @@
+{
+  "timestamp": "2026-11-09T11:17:11.216511+00:00",
+  "database": "ai-accounting-test",
+  "isolation": [
+    {
+      "transaction_isolation": "read committed"
+    }
+  ],
+  "fixtures": {
+    "restore_source": "67e3bff3-efff-456c-aae5-c82345aa5f4a",
+    "restored": "7e326cff-06b0-4db4-9d7b-8469f78b123d",
+    "zero_transfer": "2150ca12-e7fd-40f7-8a6d-b25ffd657266",
+    "closing_source": "e2b0eda5-77bc-46a5-8eea-4398e5e72785",
+    "closing_restored": "0b3e6190-feef-47e5-a75f-4e6143fc0969",
+    "opening_profit": "5bb5a699-011e-4ef7-b6c4-d231a34652dd"
+  },
+  "R01_before_post": [],
+  "R01_state_count": [
+    {
+      "n": 12
+    }
+  ],
+  "R01_after_post": [],
+  "R02": {
+    "generated": {
+      "step": "EXPENSE_TRANSFER",
+      "status": "GENERATED",
+      "amount": "100.00",
+      "voucherId": "8bca38b5-bea5-4917-b81c-c9fdfaf02be8",
+      "inputFingerprint": "69263fc741c0fff338c7c085a9509e76e09571ddd2c76eed9add1ae000119258",
+      "blockers": [],
+      "updatedAt": "2026-11-09T11:17:14.050907Z"
+    },
+    "zero": {
+      "step": "EXPENSE_TRANSFER",
+      "status": "NOT_REQUIRED",
+      "amount": "0.00",
+      "voucherId": null,
+      "inputFingerprint": "bcbb45f56f68329f9ec5c6dc1afd3c6767198867eb9a29871f045297f3659f90",
+      "blockers": [],
+      "updatedAt": "2026-11-09T11:17:14.097094Z"
+    },
+    "old_voucher": [
+      {
+        "id": "8bca38b5-bea5-4917-b81c-c9fdfaf02be8",
+        "status": "POSTED",
+        "deleted_at": null,
+        "source_type": "PERIOD_CLOSING",
+        "source_id": "7878d0e6-c09a-4183-aaf3-457db373c3a6"
+      }
+    ]
+  },
+  "R06": {
+    "period_closing_setting": [
+      {
+        "n": 1
+      }
+    ],
+    "period_closing_step": [
+      {
+        "n": 1
+      }
+    ]
+  },
+  "R06_fact_differences": [],
+  "R06_sources": [
+    {
+      "step_id": "bee6428e-e8a2-416f-89d1-8fefa1e15b51",
+      "voucher_id": "5785145a-89d1-41c3-8f02-72765fbdff05",
+      "source_id": "bee6428e-e8a2-416f-89d1-8fefa1e15b51",
+      "same_period": true,
+      "same_ledger": true
+    }
+  ],
+  "R03": {
+    "step": "YEAR_END_PROFIT_TRANSFER",
+    "status": "GENERATED",
+    "amount": "20.00",
+    "voucherId": "6553fcc7-405d-4eb0-af52-369b25c729a7",
+    "inputFingerprint": "34776bf2652f19e313b1ca74a49adfb2bff22b972cd8da924409aecdd22c19d7",
+    "blockers": [],
+    "updatedAt": "2026-11-09T11:17:14.732851Z"
+  },
+  "cache_baseline": [
+    {
+      "relname": "sub_ledger_checkpoint_state",
+      "n_live_tup": 0,
+      "bytes": 8192
+    },
+    {
+      "relname": "sub_ledger_checkpoint",
+      "n_live_tup": 0,
+      "bytes": 24576
+    },
+    {
+      "relname": "sub_ledger_checkpoint_epoch",
+      "n_live_tup": 60,
+      "bytes": 57344
+    }
+  ]
+}
