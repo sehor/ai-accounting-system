@@ -117,7 +117,7 @@ class Stage4ReportingTest {
                         LocalDate.of(2026, 1, 1), false)).id();
         UUID periodId = id("select id from accounting_period where ledger_id = ? and period_code = '2026-01'", ledgerId);
         UUID cash = ledgerService.createAccount(userId, ledgerId,
-                new LedgerRequests.AccountCreate("100101", "库存现金-人民币", "CURRENT_ASSET", "DEBIT")).id();
+                new LedgerRequests.AccountCreate("100101", "人民币现金", "CURRENT_ASSET", "DEBIT")).id();
         UUID capital = id("select id from ledger_account where ledger_id = ? and code = '3001'", ledgerId);
         VoucherResponses.Voucher voucher = voucherService.create(userId, ledgerId, new VoucherRequests.Create(
                 periodId, LocalDate.of(2026, 1, 15), "记", "2", "Parent rollup",
@@ -217,6 +217,47 @@ class Stage4ReportingTest {
         assertThat(currencies).extracting(ReportResponses.FinanceQueryLine::amount)
                 .containsExactly(new BigDecimal("10.00"), new BigDecimal("70.00"));
 
+        UUID february = id("select id from accounting_period where ledger_id = ? and period_code = '2026-02'", ledgerId);
+        voucherService.create(userId, ledgerId, new VoucherRequests.Create(february, LocalDate.of(2026, 2, 10),
+                "记", null, "monthly USD movement", List.of(
+                dimensionLine(receivable, "DEBIT", "USD", "5", "7", List.of(
+                        new VoucherRequests.Dimension(customer.id(), customerB.id()),
+                        new VoucherRequests.Dimension(project.id(), projectValue.id()))),
+                line(capital, "CREDIT", "35"))));
+        applyProjection(ledgerId);
+        List<ReportResponses.FinanceQueryLine> normalMonthly = reportingService.financeQuery(userId, ledgerId,
+                new FinanceQueryRequests.Query("BALANCE", "2026-01", "2026-03", List.of("MONTH", "ACCOUNT"),
+                        new FinanceQueryRequests.Filters(List.of("1410"), null)));
+        assertThat(normalMonthly).extracting(ReportResponses.FinanceQueryLine::amount)
+                .containsExactly(new BigDecimal("80.00"), new BigDecimal("115.00"), new BigDecimal("115.00"));
+        List<ReportResponses.FinanceQueryLine> monthlyCurrency = reportingService.financeQuery(userId, ledgerId,
+                new FinanceQueryRequests.Query("BALANCE", "2026-01", "2026-03", List.of("MONTH", "ACCOUNT", "CURRENCY"),
+                        new FinanceQueryRequests.Filters(List.of("1410"), null)));
+        assertThat(monthlyCurrency).extracting(ReportResponses.FinanceQueryLine::groupKey).containsExactly(
+                "2026-01|1410|CNY", "2026-01|1410|USD", "2026-02|1410|CNY", "2026-02|1410|USD", "2026-03|1410|CNY", "2026-03|1410|USD");
+        assertThat(monthlyCurrency).extracting(ReportResponses.FinanceQueryLine::amount).containsExactly(
+                new BigDecimal("10.00"), new BigDecimal("70.00"), new BigDecimal("10.00"), new BigDecimal("105.00"), new BigDecimal("10.00"), new BigDecimal("105.00"));
+        for (String month : List.of("2026-01", "2026-02", "2026-03")) {
+            assertThat(monthlyCurrency.stream().filter(row -> month.equals(row.periodCode())).map(ReportResponses.FinanceQueryLine::amount)
+                    .reduce(BigDecimal.ZERO, BigDecimal::add)).isEqualByComparingTo(normalMonthly.stream()
+                    .filter(row -> row.groupKey().startsWith(month)).findFirst().orElseThrow().amount());
+        }
+        var monthlyDimensions = reportingService.financeQuery(userId, ledgerId,
+                new FinanceQueryRequests.Query("BALANCE", "2026-01", "2026-03", List.of("MONTH", "ACCOUNT", "CURRENCY", "DIMENSION"),
+                        new FinanceQueryRequests.Filters(List.of("1410"), null), List.of(customer.id())));
+        assertThat(monthlyDimensions).hasSize(6);
+        assertThat(monthlyDimensions).filteredOn(row -> row.dimensions().stream().anyMatch(value -> value.dimensionValueId().equals(customerB.id())))
+                .extracting(ReportResponses.FinanceQueryLine::amount).containsExactly(new BigDecimal("70.00"), new BigDecimal("105.00"), new BigDecimal("105.00"));
+        for (var filter : List.of(new FinanceQueryRequests.Filters(List.of("1410"), "USD"),
+                new FinanceQueryRequests.Filters(List.of("1410"), null, List.of(new FinanceQueryRequests.DimensionValue(customer.id(), customerB.id()))))) {
+            assertThat(reportingService.financeQuery(userId, ledgerId,
+                    new FinanceQueryRequests.Query("BALANCE", "2026-01", "2026-03", List.of("MONTH", "ACCOUNT"), filter)))
+                    .extracting(ReportResponses.FinanceQueryLine::amount).containsExactly(new BigDecimal("70.00"), new BigDecimal("105.00"), new BigDecimal("105.00"));
+        }
+        assertThat(reportingService.financeQuery(userId, ledgerId,
+                new FinanceQueryRequests.Query("BALANCE", "2026-01", "2026-03", List.of("CURRENCY"), new FinanceQueryRequests.Filters(List.of("1410"), null))))
+                .extracting(ReportResponses.FinanceQueryLine::amount).containsExactly(new BigDecimal("10.00"), new BigDecimal("105.00"));
+
         jdbcTemplate.update("""
                 with generated as (
                     select series.n, 'load-test-v1;' || series.n canonical_key,
@@ -259,6 +300,44 @@ class Stage4ReportingTest {
                 .isInstanceOf(ApiProblemException.class)
                 .satisfies(error -> assertThat(((ApiProblemException) error).code())
                         .isEqualTo("FINANCE_QUERY_DIMENSION_GROUP_INVALID"));
+    }
+
+    @Test
+    void monthlyAuxiliaryBalancesCarryAcrossTheYearBoundaryAndRetainTheirRowLimit() {
+        UUID user = UUID.randomUUID();
+        UUID ledger = ledgerService.create(new CurrentUserResolver.ResolvedUser(user, "monthly-query", user.toString()),
+                new LedgerRequests.Create("cross-year monthly query", "SME", "v1", "CNY", LocalDate.of(2026, 11, 1), false)).id();
+        UUID receivable = ledgerService.createAccount(user, ledger, new LedgerRequests.AccountCreate(
+                "1410", "monthly receivable", "ASSET.ACCOUNTS_RECEIVABLE", "CURRENT_ASSET", "DEBIT", null,
+                false, null, false, null, List.of())).id();
+        UUID capital = id("select id from ledger_account where ledger_id = ? and code = '3001'", ledger);
+        UUID november = ledgerService.periodId(ledger, "2026-11");
+        UUID december = ledgerService.periodId(ledger, "2026-12");
+        voucherService.create(user, ledger, new VoucherRequests.Create(november, LocalDate.of(2026, 11, 10), "记", null, "USD", List.of(
+                dimensionLine(receivable, "DEBIT", "USD", "10", "7", List.of()), line(capital, "CREDIT", "70"))));
+        voucherService.create(user, ledger, new VoucherRequests.Create(december, LocalDate.of(2026, 12, 10), "记", null, "CNY", List.of(
+                dimensionLine(receivable, "DEBIT", "CNY", "20", "1", List.of()), line(capital, "CREDIT", "20"))));
+        while (projection.applyPendingBatch(200, 5000)) { /* drain this isolated fixture */ }
+        var monthly = reportingService.financeQuery(user, ledger,
+                new FinanceQueryRequests.Query("BALANCE", "2026-11", "2027-01", List.of("MONTH", "ACCOUNT", "CURRENCY"),
+                        new FinanceQueryRequests.Filters(List.of("1410"), null)));
+        assertThat(monthly).extracting(ReportResponses.FinanceQueryLine::groupKey).containsExactly(
+                "2026-11|1410|USD", "2026-12|1410|CNY", "2026-12|1410|USD", "2027-01|1410|CNY", "2027-01|1410|USD");
+        assertThat(monthly).extracting(ReportResponses.FinanceQueryLine::amount).containsExactly(
+                new BigDecimal("70.00"), new BigDecimal("20.00"), new BigDecimal("70.00"), new BigDecimal("20.00"), new BigDecimal("70.00"));
+        // The SQL limit precedes aggregation, so exceeding it must reject, never truncate totals.
+        jdbcTemplate.update("""
+                insert into dimension_period_balance (ledger_id, period_id, account_id, dimension_combination_id, currency, closing_debit_base)
+                select ledger_id, period_id, account_id, dimension_combination_id,
+                    chr(65 + n / 676) || chr(65 + (n / 26) % 26) || chr(65 + n % 26), 1
+                from dimension_period_balance cross join generate_series(0, 10000) n
+                where ledger_id = ? and period_id = ? and account_id = ? and currency = 'USD'
+                on conflict do nothing
+                """, ledger, november, receivable);
+        assertThatThrownBy(() -> reportingService.financeQuery(user, ledger,
+                new FinanceQueryRequests.Query("BALANCE", "2026-11", "2027-01", List.of("MONTH", "CURRENCY"),
+                        new FinanceQueryRequests.Filters(List.of("1410"), null))))
+                .isInstanceOfSatisfying(ApiProblemException.class, error -> assertThat(error.code()).isEqualTo("FINANCE_QUERY_TOO_BROAD"));
     }
 
     @Test
@@ -426,12 +505,12 @@ class Stage4ReportingTest {
     }
 
     private void applyProjection(UUID ledgerId) {
-        for (int attempt = 0; attempt < 50 && !projection.status(ledgerId, "2026-01").fresh(); attempt++) {
+        for (int attempt = 0; attempt < 50 && !projection.status(ledgerId, (String) null).fresh(); attempt++) {
             if (!projection.applyPendingBatch(200, 5000)) {
                 Thread.onSpinWait();
             }
         }
-        assertThat(projection.status(ledgerId, "2026-01").fresh()).isTrue();
+        assertThat(projection.status(ledgerId, (String) null).fresh()).isTrue();
     }
 
     private String accountingRole(UUID voucherId) {
