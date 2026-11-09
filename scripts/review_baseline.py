@@ -132,8 +132,10 @@ def run(db):
     # Non-cash accounts keep this fixture independent of cash flow configuration.
     debit = next(a["code"] for a in accounts.values() if a["category"] == "PERIOD_EXPENSE" and a["isLeaf"])
     opening(root, accounts, periods["2026-01"], debit=debit)
+    wait_ready(db, ledger)
     for month, amount in [(1, "20"), (9, "30")]:
         voucher(root, accounts, periods[f"2026-{month:02}"], f"2026-{month:02}-15", debit=debit, amount=amount)
+        wait_ready(db, ledger)
     wait_ready(db, ledger)
     assert not reconcile(db, ledger, "2026-09"), "source fixture oracle must reconcile"
     archive = api("GET", root + "/backup", raw=True)
@@ -153,17 +155,26 @@ def run(db):
     evidence["fixtures"]["zero_transfer"] = ledger
     expense = next(a["code"] for a in accounts.values() if a["category"] == "PERIOD_EXPENSE" and a["isLeaf"])
     source = voucher(root, accounts, periods["2026-01"], "2026-01-15", debit=expense, amount="100")
+    wait_ready(db, ledger)
     path = root + f"/period-closings/{periods['2026-01']}/steps/EXPENSE_TRANSFER:generate"
     generated = api("POST", path)
+    wait_ready(db, ledger)
     api("DELETE", root + f"/vouchers/{source['id']}")
+    # R07 tracks the existing worker/write lock inversion separately. Use a
+    # controlled caught-up baseline for this serial R02 functional acceptance.
+    wait_ready(db, ledger)
     zero = api("POST", path)
+    wait_ready(db, ledger)
     evidence["R02"] = {"generated": generated, "zero": zero,
-        "old_voucher": rows(db, "select id,status,deleted_at,source_type,source_id from voucher where id = %s", (generated["voucherId"],))}
+        "old_voucher": rows(db, "select id,status,deleted_at,source_type,source_id from voucher where id = %s", (generated["voucherId"],)),
+        "fact_differences": reconcile(db, ledger, "2026-01")}
     ledger, root, accounts, periods = fixture("closing-backup")
     evidence["fixtures"]["closing_source"] = ledger
     expense = next(a["code"] for a in accounts.values() if a["category"] == "PERIOD_EXPENSE" and a["isLeaf"])
     voucher(root, accounts, periods["2026-01"], "2026-01-15", debit=expense, amount="100")
+    wait_ready(db, ledger)
     api("POST", root + f"/period-closings/{periods['2026-01']}/steps/EXPENSE_TRANSFER:generate")
+    wait_ready(db, ledger)
     configured = api("GET", root + "/period-closing-settings")
     api("PATCH", root + "/period-closing-settings", {"profitAccountId": configured["defaultProfitAccountId"],
         "retainedEarningsAccountId": configured["defaultRetainedEarningsAccountId"]})
@@ -183,7 +194,9 @@ def run(db):
     settings = api("GET", root + "/period-closing-settings")
     profit = next(a["code"] for a in accounts.values() if a["id"] == settings["defaultProfitAccountId"])
     opening(root, accounts, periods["2026-12"], debit="3001", credit=profit)
+    wait_ready(db, ledger)
     voucher(root, accounts, periods["2026-12"], "2026-12-15", debit="3001", credit=profit, amount="20")
+    wait_ready(db, ledger)
     evidence["R03"] = api("POST", root + f"/period-closings/{periods['2026-12']}/steps/YEAR_END_PROFIT_TRANSFER:generate")
     evidence["cache_baseline"] = rows(db, "select relname,n_live_tup,pg_total_relation_size(relid) bytes from pg_stat_user_tables where schemaname = current_schema() and relname like '%%checkpoint%%'")
     return evidence

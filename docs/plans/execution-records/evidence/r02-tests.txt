@@ -1,0 +1,8 @@
+-------------------------------------------------------------------------------
+Test set: com.example.accounting.periodclosing.PeriodClosingIntegrationTest
+-------------------------------------------------------------------------------
+Tests run: 15, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 6.689 s -- in com.example.accounting.periodclosing.PeriodClosingIntegrationTest
+-------------------------------------------------------------------------------
+Test set: com.example.accounting.ledger.LedgerBackupServiceTest
+-------------------------------------------------------------------------------
+Tests run: 16, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 18.38 s -- in com.example.accounting.ledger.LedgerBackupServiceTest

@@ -249,9 +249,7 @@ public class DefaultPeriodClosingService implements PeriodClosingService, Period
         List<PeriodClosingRepository.AccountAmount> nonZero = amounts.stream()
                 .filter(a -> a.debit().subtract(a.credit()).signum() != 0).toList();
         if (nonZero.isEmpty()) {
-            closing.updateStep(ledgerId, period.id(), record.type(), PeriodClosingStepStatus.NOT_REQUIRED,
-                    BigDecimal.ZERO, fingerprint(actorId, ledgerId, period, record.type()), null, null, null);
-            return step(closing.step(ledgerId, period.id(), record.type()).orElseThrow());
+            return completeEmptyTransfer(actorId, ledgerId, period, record);
         }
         requireConfigured(profitAccount, "PERIOD_CLOSING_ACCOUNT_CONFIG_MISSING", "请先配置本年利润科目");
         if (nonZero.stream().anyMatch(amount -> closing.hasRequiredDimensions(ledgerId, amount.accountId())
@@ -293,9 +291,7 @@ public class DefaultPeriodClosingService implements PeriodClosingService, Period
                 .orElseThrow(() -> problem(422, "PERIOD_CLOSING_ACCOUNT_CONFIG_MISSING", "结账科目不存在", "本年利润科目不存在"));
         BigDecimal net = amount.debit().subtract(amount.credit());
         if (net.signum() == 0) {
-            closing.updateStep(ledgerId, period.id(), record.type(), PeriodClosingStepStatus.NOT_REQUIRED,
-                    BigDecimal.ZERO, fingerprint(actorId, ledgerId, period, record.type()), null, null, null);
-            return step(closing.step(ledgerId, period.id(), record.type()).orElseThrow());
+            return completeEmptyTransfer(actorId, ledgerId, period, record);
         }
         String fp = fingerprint(List.of(amount), retainedAccount, false);
         if (record.status() == PeriodClosingStepStatus.GENERATED && fp.equals(record.fingerprint())) return step(record);
@@ -308,6 +304,23 @@ public class DefaultPeriodClosingService implements PeriodClosingService, Period
         closing.updateStep(ledgerId, period.id(), record.type(), PeriodClosingStepStatus.GENERATED,
                 value, fp, voucher.id(), null, null);
         return step(closing.step(ledgerId, period.id(), record.type()).orElse(record));
+    }
+
+    private PeriodClosingResponses.Step completeEmptyTransfer(UUID actorId, UUID ledgerId,
+                                                             PeriodClosingRepository.PeriodRecord period,
+                                                             PeriodClosingRepository.StepRecord record) {
+        String currentFingerprint = fingerprint(actorId, ledgerId, period, record.type());
+        if (record.voucherId() != null) {
+            VoucherResponses.Voucher previous = vouchers.find(actorId, ledgerId, record.voucherId());
+            // Release the FK before deletion; all changes still share generate()'s transaction.
+            closing.updateStep(ledgerId, period.id(), record.type(), record.status(), record.amount(),
+                    record.fingerprint(), null, record.blockerCode(), record.blockerDetail());
+            generatedVouchers.deleteGenerated(actorId, ledgerId, previous.id(), "PERIOD_CLOSING",
+                    record.id(), previous.version(), "结转依据归零，撤销原来源凭证");
+        }
+        closing.updateStep(ledgerId, period.id(), record.type(), PeriodClosingStepStatus.NOT_REQUIRED,
+                BigDecimal.ZERO, currentFingerprint, null, null, null);
+        return step(closing.step(ledgerId, period.id(), record.type()).orElseThrow());
     }
 
     private VoucherResponses.Voucher generatedVoucher(UUID actorId, UUID ledgerId,

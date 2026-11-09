@@ -149,14 +149,15 @@ public class JdbcPeriodClosingRepository implements PeriodClosingRepository {
                 left join voucher_line vl on vl.ledger_id = a.ledger_id and vl.account_id = a.id
                 left join voucher v on v.ledger_id = vl.ledger_id and v.id = vl.voucher_id
                     and v.status = 'POSTED' and v.deleted_at is null
+                    and (?::uuid is null or v.id <> ?::uuid)
                 left join accounting_period p on p.ledger_id = v.ledger_id and p.id = v.period_id
                     and p.period_code between ? and ?
-                where a.ledger_id = ? and a.id = ? and (?::uuid is null or v.id <> ?::uuid)
+                where a.ledger_id = ? and a.id = ?
                 group by a.id, a.code, a.name, a.category
                 """, rs -> rs.next() ? new AccountAmount(rs.getObject("id", UUID.class),
                 rs.getString("code"), rs.getString("name"), rs.getString("category"),
                 rs.getBigDecimal("debit"), rs.getBigDecimal("credit")) : null,
-                periodCode.substring(0, 4) + "-01", periodCode, ledgerId, accountId, excludedVoucherId, excludedVoucherId));
+                excludedVoucherId, excludedVoucherId, periodCode.substring(0, 4) + "-01", periodCode, ledgerId, accountId));
     }
 
     @Override

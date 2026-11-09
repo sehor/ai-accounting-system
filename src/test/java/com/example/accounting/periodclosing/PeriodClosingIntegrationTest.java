@@ -41,6 +41,136 @@ class PeriodClosingIntegrationTest {
     private UUID defaultCashItem;
 
     @Test
+    void replacesAndRemovesAllThreeTransferKindsAcrossZeroAndDirectionChanges() throws Exception {
+        for (var type : List.of(PeriodClosingStepType.EXPENSE_TRANSFER, PeriodClosingStepType.REVENUE_TRANSFER,
+                PeriodClosingStepType.YEAR_END_PROFIT_TRANSFER)) {
+            TransferFixture fixture = transferFixture(type);
+            UUID business = null;
+            UUID generated = null;
+            for (String amount : List.of("100", "50", "0", "100", "-75", "0")) {
+                if (business != null) vouchers.delete(fixture.user(), fixture.ledger(), business);
+                business = new BigDecimal(amount).signum() == 0 ? null : transferBusiness(fixture, amount);
+                UUID previous = generated;
+                var step = closing.generate(fixture.user(), fixture.ledger(), fixture.period(), type);
+                if (business == null) {
+                    assertThat(step.status()).isEqualTo(PeriodClosingStepStatus.NOT_REQUIRED);
+                    assertThat(step.voucherId()).isNull();
+                    assertThat(jdbc.queryForObject("select count(*) from voucher where id = ?", Integer.class, previous)).isZero();
+                    assertThat(jdbc.queryForObject("select count(*) from audit_revision where ledger_id = ? and aggregate_id = ? and action = 'DELETE'",
+                            Integer.class, fixture.ledger(), previous)).isEqualTo(1);
+                } else {
+                    assertThat(step.status()).isEqualTo(PeriodClosingStepStatus.GENERATED);
+                    assertThat(step.amount()).isEqualByComparingTo(new BigDecimal(amount).abs());
+                    if (previous != null) assertThat(step.voucherId()).isEqualTo(previous);
+                }
+                generated = step.voucherId();
+                long events = jdbc.queryForObject("select count(*) from balance_projection_event where ledger_id = ?", Long.class, fixture.ledger());
+                long audits = jdbc.queryForObject("select count(*) from audit_revision where ledger_id = ?", Long.class, fixture.ledger());
+                assertThat(closing.generate(fixture.user(), fixture.ledger(), fixture.period(), type).voucherId()).isEqualTo(generated);
+                assertThat(jdbc.queryForObject("select count(*) from balance_projection_event where ledger_id = ?", Long.class, fixture.ledger())).isEqualTo(events);
+                assertThat(jdbc.queryForObject("select count(*) from audit_revision where ledger_id = ?", Long.class, fixture.ledger())).isEqualTo(audits);
+                assertThat(jdbc.queryForObject("select count(*) from voucher where ledger_id = ? and source_type = 'PERIOD_CLOSING'", Integer.class, fixture.ledger()))
+                        .isEqualTo(business == null ? 0 : 1);
+                assertTransferFacts(fixture);
+            }
+            // Net zero still has nonzero gross debit and credit facts; keep both.
+            transferBusiness(fixture, "100");
+            UUID prior = closing.generate(fixture.user(), fixture.ledger(), fixture.period(), type).voucherId();
+            transferBusiness(fixture, "-100");
+            assertThat(closing.generate(fixture.user(), fixture.ledger(), fixture.period(), type).status()).isEqualTo(PeriodClosingStepStatus.NOT_REQUIRED);
+            assertThat(jdbc.queryForObject("select count(*) from voucher where id = ?", Integer.class, prior)).isZero();
+            assertTransferFacts(fixture);
+        }
+    }
+
+    @Test
+    void rollsBackOwnedDeletionAuditAndProjectionEventIfCompletingTheZeroStepFails() throws Exception {
+        TransferFixture fixture = transferFixture(PeriodClosingStepType.EXPENSE_TRANSFER);
+        UUID business = transferBusiness(fixture, "100");
+        var generated = closing.generate(fixture.user(), fixture.ledger(), fixture.period(), fixture.type());
+        vouchers.delete(fixture.user(), fixture.ledger(), business);
+        assertTransferFacts(fixture);
+        long events = jdbc.queryForObject("select count(*) from balance_projection_event where ledger_id = ?", Long.class, fixture.ledger());
+        long stepsBefore = stepWriteFingerprint(fixture.ledger(), fixture.period());
+        var balancesBefore = tableFingerprint("account_period_balance", fixture.ledger());
+        var auxiliaryBefore = tableFingerprint("dimension_period_balance", fixture.ledger());
+        jdbc.execute("""
+                create function reject_zero_transfer_completion() returns trigger language plpgsql as $$
+                begin
+                    if exists (select 1 from voucher where ledger_id = new.ledger_id and source_id = new.id and source_type = 'PERIOD_CLOSING') then
+                        raise exception 'source voucher was not removed';
+                    end if;
+                    raise exception 'injected failure after owned voucher removal';
+                end $$
+                """);
+        jdbc.execute("create trigger reject_zero_transfer_completion before update on period_closing_step for each row "
+                + "when (new.ledger_id = '" + fixture.ledger() + "'::uuid and new.status = 'NOT_REQUIRED') execute function reject_zero_transfer_completion()");
+        try {
+            assertThatThrownBy(() -> closing.generate(fixture.user(), fixture.ledger(), fixture.period(), fixture.type()))
+                    .hasStackTraceContaining("injected failure after owned voucher removal");
+            assertThat(vouchers.find(fixture.user(), fixture.ledger(), generated.voucherId()).status()).isEqualTo("POSTED");
+            assertThat(stepWriteFingerprint(fixture.ledger(), fixture.period())).isEqualTo(stepsBefore);
+            assertThat(jdbc.queryForObject("select count(*) from balance_projection_event where ledger_id = ?", Long.class, fixture.ledger())).isEqualTo(events);
+            assertThat(jdbc.queryForObject("select count(*) from audit_revision where ledger_id = ? and aggregate_id = ? and action = 'DELETE'",
+                    Integer.class, fixture.ledger(), generated.voucherId())).isZero();
+            assertThat(tableFingerprint("account_period_balance", fixture.ledger())).isEqualTo(balancesBefore);
+            assertThat(tableFingerprint("dimension_period_balance", fixture.ledger())).isEqualTo(auxiliaryBefore);
+        } finally {
+            jdbc.execute("drop trigger reject_zero_transfer_completion on period_closing_step");
+            jdbc.execute("drop function reject_zero_transfer_completion()");
+        }
+        assertThat(closing.generate(fixture.user(), fixture.ledger(), fixture.period(), fixture.type()).status()).isEqualTo(PeriodClosingStepStatus.NOT_REQUIRED);
+        assertTransferFacts(fixture);
+    }
+
+    private record TransferFixture(UUID user, UUID ledger, UUID period, UUID target, UUID capital,
+                                   String periodCode, PeriodClosingStepType type) { }
+
+    private TransferFixture transferFixture(PeriodClosingStepType type) {
+        UUID user = UUID.randomUUID();
+        String periodCode = type == PeriodClosingStepType.YEAR_END_PROFIT_TRANSFER ? "2026-12" : "2026-01";
+        UUID ledger = ledgers.create(new CurrentUserResolver.ResolvedUser(user, "transfer-test", user.toString()),
+                new LedgerRequests.Create("zero transfer regression", "SME", "v1", "CNY", LocalDate.parse(periodCode + "-01"), false)).id();
+        UUID target = type == PeriodClosingStepType.YEAR_END_PROFIT_TRANSFER ? closing.settings(user, ledger).defaultProfitAccountId()
+                : accountId(ledger, type == PeriodClosingStepType.EXPENSE_TRANSFER ? "5601" : "5001");
+        return new TransferFixture(user, ledger, ledgers.periodId(ledger, periodCode), target, accountId(ledger, "3001"), periodCode, type);
+    }
+
+    private UUID transferBusiness(TransferFixture fixture, String signedAmount) {
+        BigDecimal amount = new BigDecimal(signedAmount);
+        boolean debit = (fixture.type() == PeriodClosingStepType.EXPENSE_TRANSFER) == (amount.signum() > 0);
+        return vouchers.create(fixture.user(), fixture.ledger(), new VoucherRequests.Create(fixture.period(),
+                LocalDate.parse(fixture.periodCode() + "-15"), "记", null, "transfer facts", List.of(
+                new VoucherRequests.Line(fixture.target(), debit ? "DEBIT" : "CREDIT", "CNY", amount.abs(), BigDecimal.ONE, "target"),
+                new VoucherRequests.Line(fixture.capital(), debit ? "CREDIT" : "DEBIT", "CNY", amount.abs(), BigDecimal.ONE, "capital")))).id();
+    }
+
+    private void assertTransferFacts(TransferFixture fixture) throws Exception {
+        for (int attempt = 0; attempt < 60 && !projection.status(fixture.ledger(), fixture.periodCode()).fresh(); attempt++) {
+            projection.applyPendingBatch(200, 5000);
+            Thread.sleep(25);
+        }
+        assertThat(projection.status(fixture.ledger(), fixture.periodCode()).fresh()).isTrue();
+        assertThat(jdbc.queryForObject("""
+                with facts as (
+                    select l.account_id, sum(case when l.side = 'DEBIT' then l.base_amount else 0 end) debit,
+                        sum(case when l.side = 'CREDIT' then l.base_amount else 0 end) credit
+                    from voucher v join voucher_line l on l.ledger_id = v.ledger_id and l.voucher_id = v.id
+                    where v.ledger_id = ? and v.status = 'POSTED' and v.deleted_at is null group by l.account_id
+                ), auxiliary as (
+                    select account_id, sum(closing_debit_base) debit, sum(closing_credit_base) credit
+                    from dimension_period_balance where ledger_id = ? and period_id = ? group by account_id
+                )
+                select count(*) from ledger_account a left join facts f on f.account_id = a.id
+                left join account_period_balance b on b.ledger_id = a.ledger_id and b.account_id = a.id and b.period_id = ?
+                left join auxiliary d on d.account_id = a.id
+                where a.ledger_id = ? and not exists (select 1 from ledger_account child where child.ledger_id = a.ledger_id and child.parent_id = a.id)
+                    and (coalesce(f.debit,0) <> coalesce(b.closing_debit_base,0) or coalesce(f.credit,0) <> coalesce(b.closing_credit_base,0)
+                      or coalesce(f.debit,0) <> coalesce(d.debit,0) or coalesce(f.credit,0) <> coalesce(d.credit,0))
+                """, Integer.class, fixture.ledger(), fixture.ledger(), fixture.period(), fixture.period(), fixture.ledger())).isZero();
+    }
+
+    @Test
     void generatesExpenseAndRevenueTransfersIdempotently() {
         UUID user = UUID.randomUUID();
         UUID ledger = ledgers.create(new CurrentUserResolver.ResolvedUser(user, "test", user.toString()),
