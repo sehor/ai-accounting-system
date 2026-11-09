@@ -198,6 +198,17 @@ def run(db):
     voucher(root, accounts, periods["2026-12"], "2026-12-15", debit="3001", credit=profit, amount="20")
     wait_ready(db, ledger)
     evidence["R03"] = api("POST", root + f"/period-closings/{periods['2026-12']}/steps/YEAR_END_PROFIT_TRANSFER:generate")
+    wait_ready(db, ledger)
+    evidence["R03_fact_differences"] = reconcile(db, ledger, "2026-12")
+    evidence["R03_profit_net"] = rows(db, """select
+        coalesce((select sum(debit_base - credit_base) from opening_balance
+            where ledger_id = %s and account_id = %s and confirmed), 0)
+        + coalesce((select sum(case when l.side = 'DEBIT' then l.base_amount else -l.base_amount end)
+            from voucher v join voucher_line l on l.ledger_id = v.ledger_id and l.voucher_id = v.id
+            join accounting_period p on p.ledger_id = v.ledger_id and p.id = v.period_id
+            where v.ledger_id = %s and l.account_id = %s and v.status = 'POSTED'
+                and v.deleted_at is null and p.period_code <= '2026-12'), 0) net""",
+        (ledger, accounts[profit]["id"], ledger, accounts[profit]["id"]))
     evidence["cache_baseline"] = rows(db, "select relname,n_live_tup,pg_total_relation_size(relid) bytes from pg_stat_user_tables where schemaname = current_schema() and relname like '%%checkpoint%%'")
     return evidence
 
