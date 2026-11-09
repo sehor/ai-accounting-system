@@ -11,6 +11,13 @@ import com.example.accounting.identity.CurrentUserResolver;
 import com.example.accounting.identity.IdentityService;
 import com.example.accounting.identity.UserType;
 import com.example.accounting.shared.web.ApiProblemException;
+import com.example.accounting.shared.balance.BalanceProjectionService;
+import com.example.accounting.reporting.ReportingService;
+import com.example.accounting.reporting.DimensionLedgerRequests;
+import com.example.accounting.reporting.BalanceRebuildService;
+import com.example.accounting.reporting.BalanceRebuildRequests;
+import com.example.accounting.reporting.internal.port.BalanceRebuildRepository;
+import com.example.accounting.reporting.internal.port.BalanceProjectionRepository;
 import com.example.accounting.voucher.VoucherRequests;
 import com.example.accounting.voucher.VoucherService;
 import java.io.ByteArrayInputStream;
@@ -18,6 +25,10 @@ import java.io.ByteArrayOutputStream;
 import java.math.BigDecimal;
 import java.security.MessageDigest;
 import java.time.LocalDate;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.sql.Connection;
+import java.sql.Savepoint;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -32,9 +43,13 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.datasource.DataSourceUtils;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
-@SpringBootTest(properties = "storage.local.root=target/ledger-backup-test-files")
+@SpringBootTest(properties = {"storage.local.root=target/ledger-backup-test-files", "accounting.balance.worker-enabled=false"})
 @Transactional
 class LedgerBackupServiceTest {
 
@@ -75,6 +90,200 @@ class LedgerBackupServiceTest {
 
     @Autowired
     private com.example.accounting.ledger.internal.application.CashFlowTemplateProvisioner cashFlowProvisioner;
+
+    @Autowired private BalanceProjectionService projectionStatus;
+    @Autowired private BalanceProjectionRepository projection;
+    @Autowired private BalanceRebuildRepository rebuildJobs;
+    @Autowired private BalanceRebuildService rebuildService;
+    @Autowired private ReportingService reports;
+    @Autowired private PlatformTransactionManager transactions;
+
+    @Test
+    void initializesRestoredHistoryBeforeFurtherPostingIncludingClosedPeriods() {
+        var owner = user(UUID.randomUUID());
+        UUID source = restoreFixture(owner);
+        jdbc.update("update accounting_period set status = 'CLOSED' where ledger_id = ? and period_code = '2026-01'", source);
+        UUID restored = restoreLedger(owner, source);
+        UUID cash = ledgers.accountId(restored, "100101");
+
+        assertThat(projectionStatus.status(restored, "2026-09").status()).isEqualTo("REBUILDING");
+        assertThat(reports.trialBalance(owner.id(), restored, "2026-09").stream()
+                .filter(line -> line.code().equals("100101")).findFirst().orElseThrow().closingDebit())
+                .isEqualByComparingTo("150");
+        assertAuxiliaryUnavailable(owner, restored, cash);
+        drainRebuilds(restored);
+        assertProjectionAmounts(restored, "2026-09", "100101", "120", "30", "150");
+        assertProjectionAmounts(restored, "2026-09", "1001", "120", "30", "150");
+        assertThat(jdbc.queryForObject("select count(*) from account_period_balance where ledger_id = ? and finalized_at is not null",
+                Integer.class, restored)).isPositive();
+
+        postRestoreFixture(owner, restored, "2026-10", "40");
+        drainProjection();
+        assertProjectionAmounts(restored, "2026-10", "100101", "150", "40", "190");
+        assertThat(reports.dimensionLedger(owner.id(), restored, new DimensionLedgerRequests.Query(
+                "2026-10", "2026-10", cash, "CNY", List.of(), List.of(), 1, 50)).projectionStatus()).isEqualTo("READY");
+    }
+
+    @Test
+    void rebuildsFromFactsWhenBothPrecedingProjectionsAndInitializationStatesAreMissing() {
+        var owner = user(UUID.randomUUID());
+        UUID ledger = restoreFixture(owner);
+        drainProjection();
+        jdbc.update("delete from account_period_balance where ledger_id = ?", ledger);
+        jdbc.update("delete from dimension_period_balance where ledger_id = ?", ledger);
+        jdbc.update("delete from balance_projection_state where ledger_id = ?", ledger);
+        postRestoreFixture(owner, ledger, "2026-10", "40");
+        drainProjection();
+        assertProjectionAmounts(ledger, "2026-10", "100101", "150", "40", "190");
+        assertThat(projectionStatus.status(ledger, "2026-09").fresh()).isTrue();
+    }
+
+    @Test
+    void preservesLegitimateSparseZeroHistoryWhenInitializationIsReady() {
+        var owner = user(UUID.randomUUID());
+        UUID ledger = ledgers.create(owner, createRequest("ready zero history")).id();
+        projectionStatus.initializeRestoredLedger(ledger, owner.id());
+        drainRebuilds(ledger);
+        UUID cash = ledgers.accountId(ledger, "1001");
+        jdbc.update("""
+                insert into account_period_balance (ledger_id, period_id, account_id, version)
+                values (?, ?, ?, 37)
+                """, ledger, ledgers.periodId(ledger, "2026-01"), cash);
+        vouchers.create(owner.id(), ledger, new VoucherRequests.Create(
+                ledgers.periodId(ledger, "2026-10"), LocalDate.of(2026, 10, 15), "记", "1", "zero history", List.of(
+                new VoucherRequests.Line(cash, "DEBIT", "CNY", new BigDecimal("40"), BigDecimal.ONE, "cash", cashItem(ledger), null, null, null),
+                new VoucherRequests.Line(ledgers.accountId(ledger, "3001"), "CREDIT", "CNY", new BigDecimal("40"), BigDecimal.ONE, "capital"))));
+        drainProjection();
+        assertThat(jdbc.queryForObject("select version from account_period_balance where ledger_id = ? and period_id = ? and account_id = ?",
+                Long.class, ledger, ledgers.periodId(ledger, "2026-01"), cash)).isEqualTo(37);
+        assertProjectionAmounts(ledger, "2026-10", "1001", "0", "40", "40");
+    }
+
+    @Test
+    void rollsBackBothProjectionsOnAuxiliaryFailureThenExposesFailureAndAllowsRetry() throws Exception {
+        var owner = user(UUID.randomUUID());
+        UUID restored = restoreLedger(owner, restoreFixture(owner));
+        jdbc.execute("""
+                create function reject_restore_dimension() returns trigger language plpgsql as $$
+                begin raise exception 'injected auxiliary failure'; end $$
+                """);
+        jdbc.execute("create trigger reject_restore_dimension before insert on dimension_period_balance "
+                + "for each row when (new.ledger_id = '" + restored + "'::uuid) execute function reject_restore_dimension()");
+        Connection connection = DataSourceUtils.getConnection(jdbc.getDataSource());
+        Savepoint beforeWorker = connection.setSavepoint();
+        try {
+            assertThatThrownBy(() -> rebuildJobs.processNextJob()).hasMessageContaining("injected auxiliary failure");
+            connection.rollback(beforeWorker);
+            assertThat(count("account_period_balance", restored)).isZero();
+            assertThat(count("dimension_period_balance", restored)).isZero();
+            rebuildJobs.failRunningJob();
+            assertThat(projectionStatus.status(restored, "2026-09").status()).isEqualTo("FAILED");
+            assertAuxiliaryUnavailable(owner, restored, ledgers.accountId(restored, "100101"));
+            assertThat(reports.trialBalance(owner.id(), restored, "2026-09").stream()
+                    .filter(line -> line.code().equals("100101")).findFirst().orElseThrow().closingDebit()).isEqualByComparingTo("150");
+        } finally {
+            connection.releaseSavepoint(beforeWorker);
+            jdbc.execute("drop trigger reject_restore_dimension on dimension_period_balance");
+            jdbc.execute("drop function reject_restore_dimension()");
+            DataSourceUtils.releaseConnection(connection, jdbc.getDataSource());
+        }
+        rebuildService.request(owner.id(), restored, new BalanceRebuildRequests.Create(null, null, "retry restore initialization"));
+        drainRebuilds(restored);
+        assertProjectionAmounts(restored, "2026-09", "100101", "120", "30", "150");
+    }
+
+    @Test
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
+    void rollsBackRestoredFactsAndAttachmentsIfInitializationCannotBeRegistered() throws Exception {
+        String name = "restore registration failure " + UUID.randomUUID();
+        Path storage = Path.of("target/ledger-backup-test-files");
+        Files.createDirectories(storage);
+        java.util.Set<String> before;
+        try (var files = Files.list(storage)) { before = files.map(path -> path.getFileName().toString()).collect(java.util.stream.Collectors.toSet()); }
+        assertThatThrownBy(() -> new TransactionTemplate(transactions).execute(status -> {
+            var owner = user(UUID.randomUUID());
+            UUID source = ledgers.create(owner, createRequest(name)).id();
+            documents.upload(owner.id(), source, "rollback.txt", "text/plain", 3, new ByteArrayInputStream(new byte[]{1, 2, 3}));
+            byte[] archive = backups.backup(owner.id(), source);
+            jdbc.execute("""
+                    create function reject_restore_job() returns trigger language plpgsql as $$
+                    begin raise exception 'injected restore registration failure'; end $$
+                    """);
+            jdbc.execute("create trigger reject_restore_job before insert on balance_rebuild_job for each row execute function reject_restore_job()");
+            return backups.restore(owner, name + " restored", archive.length, new ByteArrayInputStream(archive));
+        })).isInstanceOf(ApiProblemException.class);
+        assertThat(jdbc.queryForObject("select count(*) from ledger where name in (?, ?)", Integer.class, name, name + " restored")).isZero();
+        try (var files = Files.list(storage)) {
+            assertThat(files.map(path -> path.getFileName().toString()).collect(java.util.stream.Collectors.toSet())).isEqualTo(before);
+        }
+    }
+
+    private UUID restoreFixture(CurrentUserResolver.ResolvedUser owner) {
+        UUID ledger = ledgers.create(owner, createRequest("restore projection fixture")).id();
+        UUID cash = ledgers.createAccount(owner.id(), ledger, new LedgerRequests.AccountCreate("100101", "Cash leaf", "CURRENT_ASSET", "DEBIT")).id();
+        UUID january = ledgers.periodId(ledger, "2026-01");
+        ledgers.replaceOpeningBalances(owner.id(), ledger, List.of(
+                new LedgerRequests.OpeningBalanceLine(cash, january, "CNY", "", new BigDecimal("100"), BigDecimal.ZERO, BigDecimal.ONE),
+                new LedgerRequests.OpeningBalanceLine(ledgers.accountId(ledger, "3001"), january, "CNY", "", BigDecimal.ZERO, new BigDecimal("100"), BigDecimal.ONE)));
+        ledgers.confirmOpeningBalances(owner.id(), ledger);
+        postRestoreFixture(owner, ledger, "2026-01", "20");
+        postRestoreFixture(owner, ledger, "2026-09", "30");
+        return ledger;
+    }
+
+    private void postRestoreFixture(CurrentUserResolver.ResolvedUser owner, UUID ledger, String period, String amount) {
+        vouchers.create(owner.id(), ledger, new VoucherRequests.Create(ledgers.periodId(ledger, period), LocalDate.parse(period + "-15"),
+                "记", "1", "restore facts", List.of(
+                new VoucherRequests.Line(ledgers.accountId(ledger, "100101"), "DEBIT", "CNY", new BigDecimal(amount), BigDecimal.ONE, "cash", cashItem(ledger), null, null, null),
+                new VoucherRequests.Line(ledgers.accountId(ledger, "3001"), "CREDIT", "CNY", new BigDecimal(amount), BigDecimal.ONE, "capital"))));
+    }
+
+    private UUID restoreLedger(CurrentUserResolver.ResolvedUser owner, UUID source) {
+        byte[] archive = backups.backup(owner.id(), source);
+        return backups.restore(owner, null, archive.length, new ByteArrayInputStream(archive)).id();
+    }
+
+    private void drainRebuilds(UUID ledger) {
+        for (int i = 0; i < 100 && !projectionStatus.status(ledger, "2026-12").fresh(); i++) {
+            assertThat(rebuildJobs.processNextJob()).isTrue();
+        }
+        assertThat(projectionStatus.status(ledger, "2026-12").fresh()).isTrue();
+    }
+
+    private void drainProjection() {
+        for (int i = 0; i < 100; i++) { if (!projection.applyPendingBatch(100)) { return; } }
+        throw new AssertionError("projection did not drain");
+    }
+
+    private void assertAuxiliaryUnavailable(CurrentUserResolver.ResolvedUser owner, UUID ledger, UUID cash) {
+        assertThatThrownBy(() -> reports.dimensionLedger(owner.id(), ledger, new DimensionLedgerRequests.Query(
+                "2026-09", "2026-09", cash, "CNY", List.of(), List.of(), 1, 50)))
+                .isInstanceOfSatisfying(ApiProblemException.class, error -> assertThat(error.code()).isEqualTo("BALANCE_PROJECTION_NOT_READY"));
+    }
+
+    private void assertProjectionAmounts(UUID ledger, String period, String code, String opening, String movement, String closing) {
+        UUID account = ledgers.accountId(ledger, code);
+        var expected = List.of(opening, "0", movement, "0", movement, "0", closing, "0").stream().map(BigDecimal::new).toList();
+        List<BigDecimal> actual = jdbc.queryForObject("""
+                select opening_debit_base, opening_credit_base, period_debit_base, period_credit_base,
+                    operating_debit_base, operating_credit_base, closing_debit_base, closing_credit_base
+                from account_period_balance where ledger_id = ? and period_id = ? and account_id = ?
+                """, (rs, row) -> java.util.stream.IntStream.rangeClosed(1, 8).mapToObj(column -> {
+                    try { return rs.getBigDecimal(column); } catch (java.sql.SQLException error) { throw new IllegalStateException(error); }
+                }).toList(), ledger, ledgers.periodId(ledger, period), account);
+        assertThat(actual).usingElementComparator(BigDecimal::compareTo).containsExactlyElementsOf(expected);
+        if (Boolean.TRUE.equals(jdbc.queryForObject("select not exists (select 1 from ledger_account where ledger_id = ? and parent_id = ?)",
+                Boolean.class, ledger, account))) {
+            List<BigDecimal> auxiliary = jdbc.queryForObject("""
+                    select sum(opening_debit_base), sum(opening_credit_base), sum(period_debit_base), sum(period_credit_base),
+                        sum(operating_debit_base), sum(operating_credit_base), sum(closing_debit_base), sum(closing_credit_base)
+                    from dimension_period_balance where ledger_id = ? and period_id = ? and account_id = ?
+                    """, (rs, row) -> java.util.stream.IntStream.rangeClosed(1, 8).mapToObj(column -> {
+                        try { return rs.getBigDecimal(column); } catch (java.sql.SQLException error) { throw new IllegalStateException(error); }
+                    }).toList(), ledger, ledgers.periodId(ledger, period), account);
+            assertThat(auxiliary).usingElementComparator(BigDecimal::compareTo).containsExactlyElementsOf(expected);
+        }
+    }
 
     @Test
     void backsUpAndRestoresBusinessDataAndAttachmentsIntoANewLedger() {

@@ -44,6 +44,15 @@ public class JdbcBalanceRebuildRepository implements BalanceRebuildRepository {
                 insert into balance_rebuild_audit (ledger_id, job_id, actor_id, action, reason)
                 values (?, ?, ?, 'REQUEST', ?)
                 """, ledgerId, jobId, requestedBy, reason);
+        // Publish unavailability with the queued job, rather than leaving stale READY
+        // states visible until the worker starts. Rebuilds propagate through the tail.
+        jdbc.update("""
+                insert into balance_projection_state (ledger_id, period_id, status)
+                select ledger_id, id, 'REBUILDING' from accounting_period
+                where ledger_id = ? and (?::varchar is null or period_code >= ?)
+                on conflict (ledger_id, period_id) do update set
+                    status = 'REBUILDING', last_error_code = null, last_error_message = null, updated_at = now()
+                """, ledgerId, periodFrom, periodFrom);
     }
 
     @Override
@@ -110,22 +119,31 @@ public class JdbcBalanceRebuildRepository implements BalanceRebuildRepository {
                 on conflict (ledger_id, period_id) do update set
                     status = 'REBUILDING', updated_at = now()
                 """, job.ledgerId(), source.periodCode());
-        snapshots.rebuildFrom(job.ledgerId(), source.id());
+        UUID lastPeriod = jdbc.queryForObject("select id from accounting_period where ledger_id = ? order by period_code desc limit 1",
+                UUID.class, job.ledgerId());
+        var rebuilt = snapshots.rebuildFromWithStats(job.ledgerId(), source.id(), lastPeriod);
+        String actualFrom = jdbc.queryForObject("select period_code from accounting_period where ledger_id = ? and id = ?",
+                String.class, job.ledgerId(), rebuilt.sourcePeriodId());
+        total = jdbc.queryForObject("select count(*) from accounting_period where ledger_id = ? and period_code >= ?",
+                Integer.class, job.ledgerId(), actualFrom);
         Long watermark = jdbc.queryForObject("""
                 select coalesce(max(id), 0) from balance_projection_event
                 where ledger_id = ?
                 """, Long.class, job.ledgerId());
         jdbc.update("""
-                update balance_projection_state set last_enqueued_event_id = ?, last_applied_event_id = ?,
+                insert into balance_projection_state (ledger_id, period_id, last_enqueued_event_id,
+                    last_applied_event_id, projected_at, status)
+                select ledger_id, id, ?, ?, now(), 'READY' from accounting_period
+                where ledger_id = ? and period_code >= ?
+                on conflict (ledger_id, period_id) do update set
+                    last_enqueued_event_id = excluded.last_enqueued_event_id, last_applied_event_id = excluded.last_applied_event_id,
                     projected_at = now(), status = 'READY', attempts = 0, last_error_code = null,
                     last_error_message = null, next_attempt_at = now(), updated_at = now()
-                where ledger_id = ? and period_id in (
-                    select id from accounting_period where ledger_id = ? and period_code >= ?)
-                """, watermark, watermark, job.ledgerId(), job.ledgerId(), source.periodCode());
+                """, watermark, watermark, job.ledgerId(), actualFrom);
         jdbc.update("""
-                update balance_rebuild_job set processed_periods = ?, status = 'SUCCEEDED',
+                update balance_rebuild_job set processed_periods = ?, total_periods = ?, period_from = ?, status = 'SUCCEEDED',
                     completed_at = now() where id = ?
-                """, total, job.id());
+                """, total, total, actualFrom, job.id());
         attemptedJob.remove();
         return true;
     }
@@ -143,6 +161,15 @@ public class JdbcBalanceRebuildRepository implements BalanceRebuildRepository {
                     last_error_code = 'BALANCE_REBUILD_FAILED',
                     last_error_message = 'Balance rebuild worker failed'
                 where id = ? and status in ('RUNNING', 'QUEUED')
+                """, jobId);
+        jdbc.update("""
+                update balance_projection_state s set status = 'FAILED',
+                    last_error_code = 'BALANCE_REBUILD_FAILED',
+                    last_error_message = 'Balance rebuild worker failed', updated_at = now()
+                from balance_rebuild_job j, accounting_period p
+                where j.id = ? and j.status = 'FAILED' and s.ledger_id = j.ledger_id
+                  and p.ledger_id = s.ledger_id and p.id = s.period_id
+                  and (j.period_from is null or p.period_code >= j.period_from)
                 """, jobId);
     }
 

@@ -416,28 +416,27 @@ public class JdbcBalanceProjectionRepository implements BalanceProjectionReposit
         BalanceSnapshotRebuilder.RebuildResult rebuilt = snapshots.rebuildFromWithStats(
                 ledgerId, sourcePeriodId, throughPeriodId);
         jdbc.update("""
-                update balance_projection_state set last_applied_event_id = last_enqueued_event_id,
-                    projected_at = now(),
+                insert into balance_projection_state (ledger_id, period_id, last_enqueued_event_id,
+                    last_applied_event_id, projected_at, status)
+                select p.ledger_id, p.id, coalesce(s.last_enqueued_event_id, 0),
+                    coalesce(s.last_enqueued_event_id, 0), now(), 'READY'
+                from accounting_period p
+                left join balance_projection_state s on s.ledger_id = p.ledger_id and s.period_id = p.id
+                where p.ledger_id = ? and p.period_code between
+                    (select period_code from accounting_period where ledger_id = ? and id = ?)
+                    and (select period_code from accounting_period where ledger_id = ? and id = ?)
+                on conflict (ledger_id, period_id) do update set
+                    last_applied_event_id = excluded.last_applied_event_id, projected_at = now(),
                     status = 'READY', attempts = 0, last_error_code = null, last_error_message = null,
                     next_attempt_at = now(), updated_at = now()
-                where ledger_id = ?
-                  and period_id in (
-                      select state.period_id
-                      from balance_projection_state state
-                      join accounting_period period
-                        on period.ledger_id = state.ledger_id and period.id = state.period_id
-                      join accounting_period through
-                        on through.ledger_id = state.ledger_id and through.id = ?
-                      where state.ledger_id = ? and period.period_code <= through.period_code)
-                  and coalesce(last_applied_event_id, 0) < coalesce(last_enqueued_event_id, 0)
-                """, ledgerId, throughPeriodId, ledgerId);
+                """, ledgerId, ledgerId, rebuilt.sourcePeriodId(), ledgerId, throughPeriodId);
         attemptedLedger.remove();
         int processedPeriods = jdbc.queryForObject("""
                 select count(*) from accounting_period p
                 where p.ledger_id = ? and p.period_code between
                     (select period_code from accounting_period where ledger_id = ? and id = ?)
                     and (select period_code from accounting_period where ledger_id = ? and id = ?)
-                """, Integer.class, ledgerId, ledgerId, sourcePeriodId, ledgerId, throughPeriodId);
+                """, Integer.class, ledgerId, ledgerId, rebuilt.sourcePeriodId(), ledgerId, throughPeriodId);
         return new BalanceProjectionRepository.BatchResult(true, processedPeriods, rebuilt.totalRows());
     }
 

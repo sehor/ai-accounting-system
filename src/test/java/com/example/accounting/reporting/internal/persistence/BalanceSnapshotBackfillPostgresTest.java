@@ -39,7 +39,7 @@ class BalanceSnapshotBackfillPostgresTest {
         jdbc.execute("create temp table ledger_account (id uuid, ledger_id uuid, parent_id uuid) on commit drop");
         for (String table : new String[] {"account_period_balance", "dimension_period_balance", "opening_balance",
                 "voucher", "voucher_line", "voucher_line_dimension", "dimension_combination",
-                "balance_rebuild_job", "balance_rebuild_audit"}) {
+                "balance_rebuild_job", "balance_rebuild_audit", "balance_projection_state"}) {
             jdbc.execute("create temp table " + table + " (like public." + table + " including defaults including identity) on commit drop");
         }
         // An empty dimension combination is ordinary accounting, not an enabled auxiliary type.
@@ -53,6 +53,7 @@ class BalanceSnapshotBackfillPostgresTest {
         opening(capital, 0, 100);
         snapshots = new BalanceSnapshotRebuilder(jdbc, new DimensionBalanceSnapshotRebuilder(jdbc));
         snapshots.rebuildAll(ledger);
+        jdbc.update("insert into balance_projection_state (ledger_id, period_id, status) select ledger_id, id, 'READY' from accounting_period");
     }
 
     @AfterEach

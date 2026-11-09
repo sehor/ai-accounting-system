@@ -29,6 +29,16 @@
 
 关账返回 `BALANCE_PROJECTION_NOT_READY` 时不要等待接口；检查 worker 是否启用及失败重试。返回 `BALANCE_RECONCILIATION_FAILED` 时保留事实源，先重建并核对后再关账。
 
+## 恢复账套的初始化与重试
+
+恢复事务会登记全账套重建，提交后立即可见 REBUILDING 状态。先确认 worker 已启用；
+查询普通试算余额可暂时使用事实回退，辅助账需等待初始化完成后刷新。
+
+若状态为 FAILED，读取重建任务和 `balance_projection_state` 的错误；修复根因后，OWNER 可向
+`POST /v1/ledgers/{ledgerId}/balance-rebuilds` 提交 `{"reason":"retry restored ledger initialization"}`，
+不指定期间即从首期全量重建。轮询返回的任务地址，确认 SUCCEEDED，并分别将普通和辅助投影与事实对账。
+失败的投影写入不会部分提交；不要手工改为 READY，也不要再次恢复同一个归档来代替重试。
+
 ## 回滚
 
 把读取模式改回 `legacy` 并重新发布即可。不要删除投影表、事件或水位；它们用于继续核对和安全重建。

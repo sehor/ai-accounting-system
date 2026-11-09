@@ -185,8 +185,8 @@ public class BalanceSnapshotRebuilder {
     }
 
     public RebuildResult rebuildFromWithStats(UUID ledgerId, UUID sourcePeriodId, UUID throughPeriodId) {
-        // A historical upgrade/restore may leave only one of the two projections populated.
-        // Never seed a rolling rebuild from that incomplete pair: rebuild both from the facts.
+        // Equal (including empty) projections are not proof that preceding periods
+        // were initialized. Require a ready chain before using the rolling anchor.
         sourcePeriodId = consistentSourcePeriod(ledgerId, sourcePeriodId);
         jdbc.update("""
                 delete from account_period_balance b
@@ -199,7 +199,7 @@ public class BalanceSnapshotRebuilder {
                 """, ledgerId, sourcePeriodId, ledgerId, throughPeriodId);
         int rebuilt = jdbc.update(REBUILD_SQL, ledgerId, sourcePeriodId, throughPeriodId);
         int dimensionRows = dimensionSnapshots.rebuildFrom(ledgerId, sourcePeriodId, throughPeriodId);
-        return new RebuildResult(rebuilt, dimensionRows);
+        return new RebuildResult(sourcePeriodId, rebuilt, dimensionRows);
     }
 
     private UUID consistentSourcePeriod(UUID ledgerId, UUID sourcePeriodId) {
@@ -226,6 +226,13 @@ public class BalanceSnapshotRebuilder {
                     group by b.account_id
                 )
                 select case when exists (
+                    select 1 from accounting_period p join input i on i.ledger_id = p.ledger_id
+                    left join balance_projection_state s on s.ledger_id = p.ledger_id and s.period_id = p.id
+                    where p.period_code < (select period_code from accounting_period
+                                          where ledger_id = i.ledger_id and id = i.source_period_id)
+                      and (s.period_id is null or s.status <> 'READY'
+                           or coalesce(s.last_enqueued_event_id, 0) <> coalesce(s.last_applied_event_id, 0))
+                ) or exists (
                     select 1 from accounts a full join details d on d.account_id = a.account_id
                     where coalesce(a.debit, 0) <> coalesce(d.debit, 0)
                        or coalesce(a.credit, 0) <> coalesce(d.credit, 0)
@@ -235,7 +242,7 @@ public class BalanceSnapshotRebuilder {
                 """, UUID.class, ledgerId, sourcePeriodId);
     }
 
-    public record RebuildResult(int accountRows, int dimensionRows) {
+    public record RebuildResult(UUID sourcePeriodId, int accountRows, int dimensionRows) {
         public int totalRows() {
             return accountRows + dimensionRows;
         }
