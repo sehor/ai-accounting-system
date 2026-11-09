@@ -711,15 +711,16 @@ public class DefaultReportingService implements ReportingService {
                 .map(value -> new ReportingRepository.DimensionLedgerFilter(
                         value.dimensionTypeId(), value.dimensionValueId()))
                 .toList();
+        boolean closingPeriodOnly = "BALANCE".equals(request.metric()) && !request.groupBy().contains("MONTH");
         List<ReportingRepository.DimensionBalanceRow> rows = reports.dimensionBalances(
                 ledgerId, range, accountCodes, currency, dimensionFilters,
-                "BALANCE".equals(request.metric()), MAX_DIMENSION_QUERY_ROWS + 1);
+                closingPeriodOnly, MAX_DIMENSION_QUERY_ROWS + 1);
         if (rows.size() > MAX_DIMENSION_QUERY_ROWS) {
             throw problem(422, "FINANCE_QUERY_TOO_BROAD", "Finance query is too broad",
                     "Narrow the period, account, currency, or dimension filters");
         }
         List<ReportingRepository.DimensionBalanceRow> selected = rows.stream()
-                .filter(row -> "BALANCE".equals(request.metric()) ? row.periodCode().equals(range.periodTo()) : true)
+                .filter(row -> !closingPeriodOnly || row.periodCode().equals(range.periodTo()))
                 .filter(row -> matchesAccountFilter(request, row.accountCode()))
                 .filter(row -> matchesCurrencyFilter(request, row.currency()))
                 .filter(row -> matchesDimensionFilters(request, row.dimensions()))

@@ -150,6 +150,10 @@ def run(db):
     voucher(restored_root, restored_accounts, restored_periods["2026-10"], "2026-10-15", debit=debit, amount="40")
     wait_ready(db, restored)
     evidence["R01_after_post"] = reconcile(db, restored, "2026-10")
+    query = dict(metric="BALANCE", periodFrom="2026-09", periodTo="2026-10",
+                 groupBy=["MONTH", "ACCOUNT"], filters={"accountCodes": [debit]})
+    evidence["R05_plain"] = api("POST", restored_root + "/finance-query", query)
+    evidence["R05_currency"] = api("POST", restored_root + "/finance-query", dict(query, groupBy=["MONTH", "ACCOUNT", "CURRENCY"]))
 
     ledger, root, accounts, periods = fixture("zero-transfer")
     evidence["fixtures"]["zero_transfer"] = ledger
