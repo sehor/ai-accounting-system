@@ -142,22 +142,30 @@ public class JdbcPeriodClosingRepository implements PeriodClosingRepository {
     @Override
     public Optional<AccountAmount> amountThrough(UUID ledgerId, String periodCode, UUID accountId, UUID excludedVoucherId) {
         return Optional.ofNullable(jdbc.query("""
+                with opening as (
+                    select ob.account_id, sum(ob.debit_base) debit, sum(ob.credit_base) credit
+                    from opening_balance ob
+                    join accounting_period p on p.ledger_id = ob.ledger_id and p.id = ob.period_id
+                    where ob.ledger_id = ? and ob.account_id = ? and ob.confirmed and p.period_code <= ?
+                    group by ob.account_id
+                )
                 select a.id, a.code, a.name, a.category,
-                    coalesce(sum(case when p.id is not null and vl.side = 'DEBIT' then vl.base_amount else 0 end), 0) debit,
-                    coalesce(sum(case when p.id is not null and vl.side = 'CREDIT' then vl.base_amount else 0 end), 0) credit
+                    coalesce(max(opening.debit), 0) + coalesce(sum(case when p.id is not null and vl.side = 'DEBIT' then vl.base_amount else 0 end), 0) debit,
+                    coalesce(max(opening.credit), 0) + coalesce(sum(case when p.id is not null and vl.side = 'CREDIT' then vl.base_amount else 0 end), 0) credit
                 from ledger_account a
+                left join opening on opening.account_id = a.id
                 left join voucher_line vl on vl.ledger_id = a.ledger_id and vl.account_id = a.id
                 left join voucher v on v.ledger_id = vl.ledger_id and v.id = vl.voucher_id
                     and v.status = 'POSTED' and v.deleted_at is null
                     and (?::uuid is null or v.id <> ?::uuid)
                 left join accounting_period p on p.ledger_id = v.ledger_id and p.id = v.period_id
-                    and p.period_code between ? and ?
+                    and p.period_code <= ?
                 where a.ledger_id = ? and a.id = ?
                 group by a.id, a.code, a.name, a.category
                 """, rs -> rs.next() ? new AccountAmount(rs.getObject("id", UUID.class),
                 rs.getString("code"), rs.getString("name"), rs.getString("category"),
                 rs.getBigDecimal("debit"), rs.getBigDecimal("credit")) : null,
-                excludedVoucherId, excludedVoucherId, periodCode.substring(0, 4) + "-01", periodCode, ledgerId, accountId));
+                ledgerId, accountId, periodCode, excludedVoucherId, excludedVoucherId, periodCode, ledgerId, accountId));
     }
 
     @Override

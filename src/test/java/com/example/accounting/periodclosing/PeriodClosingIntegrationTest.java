@@ -41,6 +41,104 @@ class PeriodClosingIntegrationTest {
     private UUID defaultCashItem;
 
     @Test
+    void yearEndUsesConfirmedOpeningProfitForStatusGenerationAndStaleRecalculation() throws Exception {
+        for (String[] values : new String[][]{{"100", "20", "true"}, {"-100", "-20", "true"}, {"100", "0", "true"}, {"100", "20", "false"}}) {
+            boolean confirmed = Boolean.parseBoolean(values[2]);
+            TransferFixture fixture = openingProfitFixture(values[0], values[1], confirmed);
+            BigDecimal expected = (confirmed ? new BigDecimal(values[0]) : BigDecimal.ZERO).add(new BigDecimal(values[1])).abs();
+            var pending = closing.status(fixture.user(), fixture.ledger(), fixture.period()).steps().stream()
+                    .filter(step -> step.step() == PeriodClosingStepType.YEAR_END_PROFIT_TRANSFER).findFirst().orElseThrow();
+            assertThat(pending.status()).isEqualTo(PeriodClosingStepStatus.PENDING);
+            assertThat(pending.amount()).isEqualByComparingTo(expected);
+            var generated = closing.generate(fixture.user(), fixture.ledger(), fixture.period(), fixture.type());
+            assertThat(generated.amount()).isEqualByComparingTo(expected);
+            assertThat(closing.generate(fixture.user(), fixture.ledger(), fixture.period(), fixture.type()).voucherId()).isEqualTo(generated.voucherId());
+            assertProfitZero(fixture);
+            assertTransferFacts(fixture);
+
+            String change = new BigDecimal(values[0]).signum() < 0 ? "-5" : "5";
+            transferBusiness(fixture, change);
+            awaitAllProjection(fixture.ledger());
+            assertThat(closing.status(fixture.user(), fixture.ledger(), fixture.period()).steps().stream()
+                    .filter(step -> step.step() == fixture.type()).findFirst().orElseThrow().status()).isEqualTo(PeriodClosingStepStatus.STALE);
+            var regenerated = closing.generate(fixture.user(), fixture.ledger(), fixture.period(), fixture.type());
+            assertThat(regenerated.voucherId()).isEqualTo(generated.voucherId());
+            assertThat(regenerated.amount()).isEqualByComparingTo(expected.add(new BigDecimal("5")));
+            assertProfitZero(fixture);
+            assertTransferFacts(fixture);
+        }
+    }
+
+    @Test
+    void priorYearTransferOffsetsOpeningProfitInsteadOfTransferringItAgainInTheNextYear() throws Exception {
+        TransferFixture previous = openingProfitFixture("100", "20", true);
+        assertThat(closing.generate(previous.user(), previous.ledger(), previous.period(), previous.type()).amount()).isEqualByComparingTo("120");
+        assertTransferFacts(previous);
+        for (int month = 1; month <= 12; month++) {
+            LocalDate start = LocalDate.of(2027, month, 1);
+            jdbc.update("insert into accounting_period (id, ledger_id, period_code, start_date, end_date) values (?, ?, ?, ?, ?) on conflict (ledger_id, period_code) do nothing",
+                    UUID.randomUUID(), previous.ledger(), start.toString().substring(0, 7), start, start.withDayOfMonth(start.lengthOfMonth()));
+        }
+        TransferFixture january = new TransferFixture(previous.user(), previous.ledger(), ledgers.periodId(previous.ledger(), "2027-01"),
+                previous.target(), previous.capital(), "2027-01", previous.type());
+        transferBusiness(january, "20");
+        awaitAllProjection(previous.ledger());
+        jdbc.update("update accounting_period set status = 'CLOSED' where ledger_id = ? and period_code < '2027-12'", previous.ledger());
+        TransferFixture current = new TransferFixture(previous.user(), previous.ledger(), ledgers.periodId(previous.ledger(), "2027-12"),
+                previous.target(), previous.capital(), "2027-12", previous.type());
+        assertThat(closing.generate(current.user(), current.ledger(), current.period(), current.type()).amount()).isEqualByComparingTo("20");
+        assertProfitZero(current);
+        assertTransferFacts(current);
+    }
+
+    private TransferFixture openingProfitFixture(String openingValue, String movement, boolean confirmed) throws Exception {
+        UUID user = UUID.randomUUID();
+        UUID ledger = ledgers.create(new CurrentUserResolver.ResolvedUser(user, "opening-profit", user.toString()),
+                new LedgerRequests.Create("opening profit regression", "SME", "v1", "CNY", LocalDate.of(2026, 7, 1), false)).id();
+        UUID profit = closing.settings(user, ledger).defaultProfitAccountId();
+        UUID capital = accountId(ledger, "3001");
+        UUID july = ledgers.periodId(ledger, "2026-07");
+        BigDecimal opening = new BigDecimal(openingValue);
+        BigDecimal debit = opening.signum() < 0 ? opening.abs() : BigDecimal.ZERO;
+        BigDecimal credit = opening.signum() > 0 ? opening : BigDecimal.ZERO;
+        ledgers.replaceOpeningBalances(user, ledger, List.of(
+                new LedgerRequests.OpeningBalanceLine(profit, july, "CNY", "", debit, credit, BigDecimal.ONE),
+                new LedgerRequests.OpeningBalanceLine(capital, july, "CNY", "", credit, debit, BigDecimal.ONE)));
+        if (confirmed) {
+            ledgers.confirmOpeningBalances(user, ledger);
+            awaitAllProjection(ledger);
+        }
+        TransferFixture september = new TransferFixture(user, ledger, ledgers.periodId(ledger, "2026-09"), profit, capital,
+                "2026-09", PeriodClosingStepType.YEAR_END_PROFIT_TRANSFER);
+        if (new BigDecimal(movement).signum() != 0) {
+            transferBusiness(september, movement);
+            awaitAllProjection(ledger);
+        }
+        // Isolated fixture: earlier periods are closed without invoking unrelated monthly steps.
+        jdbc.update("update accounting_period set status = 'CLOSED' where ledger_id = ? and period_code < '2026-12'", ledger);
+        return new TransferFixture(user, ledger, ledgers.periodId(ledger, "2026-12"), profit, capital, "2026-12", september.type());
+    }
+
+    private void awaitAllProjection(UUID ledger) throws Exception {
+        for (int attempt = 0; attempt < 100 && !projection.status(ledger, (String) null).fresh(); attempt++) {
+            projection.applyPendingBatch(200, 5000);
+            Thread.sleep(25);
+        }
+        assertThat(projection.status(ledger, (String) null).fresh()).isTrue();
+    }
+
+    private void assertProfitZero(TransferFixture fixture) {
+        assertThat(jdbc.queryForObject("""
+                select coalesce((select sum(debit_base - credit_base) from opening_balance
+                    where ledger_id = ? and account_id = ? and confirmed), 0)
+                    + coalesce((select sum(case when l.side = 'DEBIT' then l.base_amount else -l.base_amount end)
+                        from voucher v join voucher_line l on l.ledger_id = v.ledger_id and l.voucher_id = v.id
+                        join accounting_period p on p.ledger_id = v.ledger_id and p.id = v.period_id
+                        where v.ledger_id = ? and l.account_id = ? and v.status = 'POSTED' and v.deleted_at is null and p.period_code <= ?), 0)
+                """, BigDecimal.class, fixture.ledger(), fixture.target(), fixture.ledger(), fixture.target(), fixture.periodCode())).isEqualByComparingTo("0");
+    }
+
+    @Test
     void replacesAndRemovesAllThreeTransferKindsAcrossZeroAndDirectionChanges() throws Exception {
         for (var type : List.of(PeriodClosingStepType.EXPENSE_TRANSFER, PeriodClosingStepType.REVENUE_TRANSFER,
                 PeriodClosingStepType.YEAR_END_PROFIT_TRANSFER)) {
@@ -153,10 +251,17 @@ class PeriodClosingIntegrationTest {
         assertThat(projection.status(fixture.ledger(), fixture.periodCode()).fresh()).isTrue();
         assertThat(jdbc.queryForObject("""
                 with facts as (
-                    select l.account_id, sum(case when l.side = 'DEBIT' then l.base_amount else 0 end) debit,
-                        sum(case when l.side = 'CREDIT' then l.base_amount else 0 end) credit
-                    from voucher v join voucher_line l on l.ledger_id = v.ledger_id and l.voucher_id = v.id
-                    where v.ledger_id = ? and v.status = 'POSTED' and v.deleted_at is null group by l.account_id
+                    select source.account_id, sum(source.debit) debit, sum(source.credit) credit from (
+                        select ob.account_id, ob.debit_base debit, ob.credit_base credit from opening_balance ob
+                        join accounting_period p on p.ledger_id = ob.ledger_id and p.id = ob.period_id
+                        where ob.ledger_id = ? and ob.confirmed and p.period_code <= ?
+                        union all
+                        select l.account_id, case when l.side = 'DEBIT' then l.base_amount else 0 end,
+                            case when l.side = 'CREDIT' then l.base_amount else 0 end
+                        from voucher v join voucher_line l on l.ledger_id = v.ledger_id and l.voucher_id = v.id
+                        join accounting_period p on p.ledger_id = v.ledger_id and p.id = v.period_id
+                        where v.ledger_id = ? and v.status = 'POSTED' and v.deleted_at is null and p.period_code <= ?
+                    ) source group by source.account_id
                 ), auxiliary as (
                     select account_id, sum(closing_debit_base) debit, sum(closing_credit_base) credit
                     from dimension_period_balance where ledger_id = ? and period_id = ? group by account_id
@@ -167,7 +272,8 @@ class PeriodClosingIntegrationTest {
                 where a.ledger_id = ? and not exists (select 1 from ledger_account child where child.ledger_id = a.ledger_id and child.parent_id = a.id)
                     and (coalesce(f.debit,0) <> coalesce(b.closing_debit_base,0) or coalesce(f.credit,0) <> coalesce(b.closing_credit_base,0)
                       or coalesce(f.debit,0) <> coalesce(d.debit,0) or coalesce(f.credit,0) <> coalesce(d.credit,0))
-                """, Integer.class, fixture.ledger(), fixture.ledger(), fixture.period(), fixture.period(), fixture.ledger())).isZero();
+                """, Integer.class, fixture.ledger(), fixture.periodCode(), fixture.ledger(), fixture.periodCode(),
+                fixture.ledger(), fixture.period(), fixture.period(), fixture.ledger())).isZero();
     }
 
     @Test

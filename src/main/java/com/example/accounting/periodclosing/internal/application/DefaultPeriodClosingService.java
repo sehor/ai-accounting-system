@@ -508,11 +508,11 @@ public class DefaultPeriodClosingService implements PeriodClosingService, Period
                     currentFingerprint, "PERIOD_CLOSING_ACCOUNT_CONFIG_MISSING",
                     "请先配置本年利润和未分配利润科目");
         }
-        boolean noAmount = closing.amountThrough(ledgerId, period.code(), profitAccount, null)
-                .map(amount -> amount.debit().subtract(amount.credit()).signum() == 0).orElse(true);
-        return transientState(record, noAmount ? PeriodClosingStepStatus.NOT_REQUIRED
+        BigDecimal target = closing.amountThrough(ledgerId, period.code(), profitAccount, record.voucherId())
+                .map(amount -> amount.debit().subtract(amount.credit()).abs()).orElse(BigDecimal.ZERO);
+        return transientState(record, target.signum() == 0 ? PeriodClosingStepStatus.NOT_REQUIRED
                         : PeriodClosingStepStatus.PENDING,
-                BigDecimal.ZERO, currentFingerprint, null, null);
+                target, currentFingerprint, null, null);
     }
 
     private PeriodClosingRepository.StepRecord pendingRecord(
