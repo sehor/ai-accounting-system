@@ -1,0 +1,90 @@
+{
+  "timestamp": "2026-11-09T10:55:03.493581+00:00",
+  "database": "ai-accounting-test",
+  "isolation": [
+    {
+      "transaction_isolation": "read committed"
+    }
+  ],
+  "fixtures": {
+    "restore_source": "6d4caf12-1334-43b6-974a-3cc0a512a886",
+    "restored": "67b232da-d3d0-4ef1-b7e0-0b5072a2e86a",
+    "zero_transfer": "ec1e91db-0eae-4a55-8e35-0d71777b97c5",
+    "closing_restored": "8b39b477-6f7c-4c17-b1f8-a86335bf6c5a",
+    "opening_profit": "d022dd16-17f5-4a55-a118-51630aa380b3"
+  },
+  "R01_before_post": [],
+  "R01_state_count": [
+    {
+      "n": 12
+    }
+  ],
+  "R01_after_post": [],
+  "R02": {
+    "generated": {
+      "step": "EXPENSE_TRANSFER",
+      "status": "GENERATED",
+      "amount": "100.00",
+      "voucherId": "5f54c94e-87a4-42b6-9760-d9d71c82b49c",
+      "inputFingerprint": "462aa4a466d3e34387585601b805069bdfcd185a7bd6b392d1c9c19bdaf2fd64",
+      "blockers": [],
+      "updatedAt": "2026-11-09T10:55:06.613681Z"
+    },
+    "zero": {
+      "step": "EXPENSE_TRANSFER",
+      "status": "NOT_REQUIRED",
+      "amount": "0.00",
+      "voucherId": null,
+      "inputFingerprint": "727f5cd761b3d2632ac76754d63d78e42c756d1fc3554072b4dbc6661324be9c",
+      "blockers": [],
+      "updatedAt": "2026-11-09T10:55:06.708171Z"
+    },
+    "old_voucher": [
+      {
+        "id": "5f54c94e-87a4-42b6-9760-d9d71c82b49c",
+        "status": "POSTED",
+        "deleted_at": null,
+        "source_type": "PERIOD_CLOSING",
+        "source_id": "71405d8d-2cb3-4717-9f5c-267bb64c8e9d"
+      }
+    ]
+  },
+  "R06": {
+    "period_closing_setting": [
+      {
+        "n": 0
+      }
+    ],
+    "period_closing_step": [
+      {
+        "n": 0
+      }
+    ]
+  },
+  "R03": {
+    "step": "YEAR_END_PROFIT_TRANSFER",
+    "status": "GENERATED",
+    "amount": "20.00",
+    "voucherId": "6a38036d-142c-43b3-a0c8-01dd34241c20",
+    "inputFingerprint": "9aff84aba8f83582898a52832da296e0c2c728cdbb6e642e6f507e5d2fcbfd5d",
+    "blockers": [],
+    "updatedAt": "2026-11-09T10:55:07.147051Z"
+  },
+  "cache_baseline": [
+    {
+      "relname": "sub_ledger_checkpoint_state",
+      "n_live_tup": 0,
+      "bytes": 8192
+    },
+    {
+      "relname": "sub_ledger_checkpoint",
+      "n_live_tup": 0,
+      "bytes": 24576
+    },
+    {
+      "relname": "sub_ledger_checkpoint_epoch",
+      "n_live_tup": 48,
+      "bytes": 57344
+    }
+  ]
+}
