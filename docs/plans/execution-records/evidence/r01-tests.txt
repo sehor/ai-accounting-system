@@ -1,0 +1,12 @@
+-------------------------------------------------------------------------------
+Test set: com.example.accounting.ledger.LedgerBackupServiceTest
+-------------------------------------------------------------------------------
+Tests run: 12, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 24.92 s -- in com.example.accounting.ledger.LedgerBackupServiceTest
+-------------------------------------------------------------------------------
+Test set: com.example.accounting.reporting.RollingBalanceProjectionIntegrationTest
+-------------------------------------------------------------------------------
+Tests run: 7, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 16.34 s -- in com.example.accounting.reporting.RollingBalanceProjectionIntegrationTest
+-------------------------------------------------------------------------------
+Test set: com.example.accounting.reporting.internal.persistence.BalanceSnapshotBackfillPostgresTest
+-------------------------------------------------------------------------------
+Tests run: 3, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 9.249 s -- in com.example.accounting.reporting.internal.persistence.BalanceSnapshotBackfillPostgresTest

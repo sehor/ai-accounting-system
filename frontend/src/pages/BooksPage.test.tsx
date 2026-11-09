@@ -1,10 +1,10 @@
-import { cleanup, render, waitFor } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { App } from 'antd'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import type { ReactNode } from 'react'
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
-import { apiFetch, apiFetchWithHeaders } from '../api/client'
+import { ApiError, apiFetch, apiFetchWithHeaders } from '../api/client'
 import { installLegacyOpenApiBridge } from '../test/openApiLegacyBridge'
 import { BooksPage } from './BooksPage'
 import { ReportsPage } from './ReportsPage'
@@ -181,6 +181,27 @@ describe('independent book and report periods', () => {
         dimensionValues: [], groupDimensionTypeIds: [], page: 1, pageSize: 50,
       })
     })
+  })
+
+  it('explains unavailable auxiliary balances and refreshes after initialization', async () => {
+    const fallback = vi.mocked(apiFetch).getMockImplementation()!
+    let pending = true
+    vi.mocked(apiFetch).mockImplementation((...args) => {
+      if (String(args[0]).includes('/books/dimension-ledger:query') && pending) {
+        return Promise.reject(new ApiError(409, { code: 'BALANCE_PROJECTION_NOT_READY' }))
+      }
+      return fallback(...args)
+    })
+    renderRoute(
+      '/ledgers/ledger-1/books/dimension-ledger?periodCode=2026-06',
+      '/ledgers/:ledgerId/books/:bookType',
+      <BooksPage />,
+    )
+    expect(await screen.findByText('辅助核算余额尚未就绪')).toBeInTheDocument()
+    pending = false
+    fireEvent.click(screen.getByRole('button', { name: '刷新当前期间范围数据' }))
+    await waitFor(() => expect(screen.queryByText('辅助核算余额尚未就绪')).not.toBeInTheDocument())
+    expect(vi.mocked(apiFetch).mock.calls.filter(([path]) => String(path).includes('/books/dimension-ledger:query'))).toHaveLength(2)
   })
 })
 

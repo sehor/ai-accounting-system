@@ -3,7 +3,7 @@ import type { DataNode } from 'antd/es/tree'
 import { useQuery } from '@tanstack/react-query'
 import { useEffect, useMemo, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
-import { apiData, apiHeaders, openApiClient } from '../api/client'
+import { ApiError, apiData, apiHeaders, openApiClient } from '../api/client'
 import type { components } from '../api/generated'
 
 type Account = components['schemas']['Account']
@@ -160,7 +160,10 @@ function DimensionLedgerPageView() {
           onChange={(values) => { setGroupTypeIds(values.slice(0, 4)); updatePage(1) }} />
       </Space>
     </Card>
-    {query.isError && <Alert type="error" showIcon message="辅助核算账读取失败" />}
+    {query.isError && (query.error instanceof ApiError && query.error.problem.code === 'BALANCE_PROJECTION_NOT_READY'
+      ? <Alert type="warning" showIcon message="辅助核算余额尚未就绪"
+        description="余额正在初始化、更新或重建尚未成功，请稍后点击刷新。若持续不可用，请联系账套管理员检查重建任务。" />
+      : <Alert type="error" showIcon message="辅助核算账读取失败" />)}
     {query.data?.warnings.includes('LEGACY_UNMAPPED') && <Alert type="warning" showIcon
       message="存在尚未映射的历史维度键" description="历史金额已保留，但需完成结构化映射后才能按维度筛选。" />}
     <Card title="维度余额" className="financial-grid-card" style={{ marginBottom: 16 }}><Table

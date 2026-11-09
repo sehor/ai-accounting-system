@@ -6,6 +6,7 @@ import com.example.accounting.ledger.internal.application.CashFlowTemplateProvis
 import com.example.accounting.ledger.internal.application.ReportFormulaMigrationService;
 import com.example.accounting.ledger.internal.port.LedgerBackupRepository;
 import com.example.accounting.shared.web.ApiProblemException;
+import com.example.accounting.shared.balance.BalanceProjectionService;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ArrayNode;
@@ -81,6 +82,7 @@ public class LedgerBackupService {
     private final AccountingStandardCatalog standards;
     private final ReportFormulaMigrationService formulaMigration;
     private final CashFlowTemplateProvisioner cashFlowProvisioner;
+    private final BalanceProjectionService projections;
 
     @Autowired
     public LedgerBackupService(
@@ -90,7 +92,8 @@ public class LedgerBackupService {
             @Value("${storage.local.root:./data/files}") String storageRoot,
             AccountingStandardCatalog standards,
             ReportFormulaMigrationService formulaMigration,
-            CashFlowTemplateProvisioner cashFlowProvisioner) {
+            CashFlowTemplateProvisioner cashFlowProvisioner,
+            BalanceProjectionService projections) {
         this.access = access;
         this.identities = identities;
         this.repository = repository;
@@ -99,6 +102,7 @@ public class LedgerBackupService {
         this.standards = standards;
         this.formulaMigration = formulaMigration;
         this.cashFlowProvisioner = cashFlowProvisioner;
+        this.projections = projections;
     }
 
     public LedgerBackupService(
@@ -107,7 +111,7 @@ public class LedgerBackupService {
             LedgerBackupRepository repository,
             String storageRoot) {
         this(access, identities, repository, storageRoot, new AccountingStandardCatalog(),
-                null, null);
+                null, null, null);
     }
 
     @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
@@ -293,6 +297,10 @@ public class LedgerBackupService {
                     cashFlowProvisioner.provision(ledgerId);
                 }
             }
+            if (projections == null) {
+                throw new IllegalStateException("Balance projection initialization is not configured");
+            }
+            projections.initializeRestoredLedger(ledgerId, actor.id());
             return new LedgerResponses.Ledger(
                     ledgerId, name, source.path("description").asText(""),
                     requiredText(source, "accounting_standard_code"),

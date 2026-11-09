@@ -8,6 +8,9 @@ import java.util.UUID;
 /** Shared boundary used by accounting write flows and reporting projection adapters. */
 public interface BalanceProjectionService {
 
+    /** Enqueues a full initialization in the caller's restore transaction, including closed periods. */
+    void initializeRestoredLedger(UUID ledgerId, UUID actorId);
+
     void publishVoucher(VoucherEvent event);
 
     void publishOpeningBalances(OpeningBalanceEvent event);

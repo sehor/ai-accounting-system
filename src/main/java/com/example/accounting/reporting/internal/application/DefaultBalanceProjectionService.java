@@ -3,6 +3,7 @@ package com.example.accounting.reporting.internal.application;
 import com.example.accounting.shared.balance.BalanceProjectionService;
 import com.example.accounting.reporting.internal.persistence.BalanceProjectionException;
 import com.example.accounting.reporting.internal.port.BalanceProjectionRepository;
+import com.example.accounting.reporting.internal.port.BalanceRebuildRepository;
 import com.example.accounting.shared.web.ApiProblemException;
 import java.util.UUID;
 import org.springframework.stereotype.Service;
@@ -12,9 +13,17 @@ import org.springframework.transaction.annotation.Transactional;
 public class DefaultBalanceProjectionService implements BalanceProjectionService {
 
     private final BalanceProjectionRepository repository;
+    private final BalanceRebuildRepository rebuilds;
 
-    public DefaultBalanceProjectionService(BalanceProjectionRepository repository) {
+    public DefaultBalanceProjectionService(BalanceProjectionRepository repository, BalanceRebuildRepository rebuilds) {
         this.repository = repository;
+        this.rebuilds = rebuilds;
+    }
+
+    @Override
+    @Transactional
+    public void initializeRestoredLedger(UUID ledgerId, UUID actorId) {
+        rebuilds.createJob(UUID.randomUUID(), ledgerId, null, null, "Initialize restored ledger projections", actorId);
     }
 
     @Override
