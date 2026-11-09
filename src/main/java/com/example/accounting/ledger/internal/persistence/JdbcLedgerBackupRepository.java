@@ -40,7 +40,9 @@ public class JdbcLedgerBackupRepository implements LedgerBackupRepository {
             Map.entry("fixed_asset_depreciation_line", "period_id, asset_id, id"),
             Map.entry("fixed_asset_disposal", "disposal_date, id"),
             Map.entry("fixed_asset_import_batch", "created_at, id"),
-            Map.entry("fixed_asset_import_row", "row_no, id"));
+            Map.entry("fixed_asset_import_row", "row_no, id"),
+            Map.entry("period_closing_setting", "ledger_id"),
+            Map.entry("period_closing_step", "period_id, step_type, id"));
 
     private final JdbcTemplate jdbc;
 
@@ -293,6 +295,22 @@ public class JdbcLedgerBackupRepository implements LedgerBackupRepository {
         if (inconsistent == null || inconsistent != 0) {
             throw new IllegalArgumentException(
                     "Restored structured dimension combinations are inconsistent with their members");
+        }
+    }
+
+    @Override
+    public void validateRestoredClosingSources(UUID ledgerId) {
+        Integer invalid = jdbc.queryForObject("""
+                select count(*) from voucher v
+                where v.ledger_id = ? and v.deleted_at is null and v.source_type = 'PERIOD_CLOSING'
+                  and not exists (select 1 from period_closing_step s where s.ledger_id = v.ledger_id
+                      and s.period_id = v.period_id and s.id = v.source_id and s.voucher_id = v.id)
+                  and not exists (select 1 from period_closing_step pending where pending.ledger_id = v.ledger_id
+                      and pending.period_id = v.period_id and pending.status = 'BLOCKED'
+                      and pending.blocker_code = 'PERIOD_CLOSING_RESTORE_REVIEW_REQUIRED')
+                """, Integer.class, ledgerId);
+        if (invalid == null || invalid != 0) {
+            throw new IllegalArgumentException("Restored closing voucher ownership is inconsistent");
         }
     }
 

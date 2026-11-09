@@ -1,0 +1,16 @@
+-------------------------------------------------------------------------------
+Test set: com.example.accounting.ledger.LedgerBackupServiceTest
+-------------------------------------------------------------------------------
+Tests run: 16, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 16.92 s -- in com.example.accounting.ledger.LedgerBackupServiceTest
+-------------------------------------------------------------------------------
+Test set: com.example.accounting.ledger.LedgerBackupControllerTest
+-------------------------------------------------------------------------------
+Tests run: 1, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 1.403 s -- in com.example.accounting.ledger.LedgerBackupControllerTest
+-------------------------------------------------------------------------------
+Test set: com.example.accounting.periodclosing.PeriodClosingIntegrationTest
+-------------------------------------------------------------------------------
+Tests run: 13, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 5.851 s -- in com.example.accounting.periodclosing.PeriodClosingIntegrationTest
+-------------------------------------------------------------------------------
+Test set: com.example.accounting.ledger.AccountImportBackupTest
+-------------------------------------------------------------------------------
+Tests run: 6, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 3.764 s -- in com.example.accounting.ledger.AccountImportBackupTest

@@ -26,4 +26,6 @@ public interface LedgerBackupRepository {
     void backfillLegacyDimensionCombinations(UUID ledgerId);
 
     void normalizeRestoredDimensionCombinations(UUID ledgerId);
+
+    void validateRestoredClosingSources(UUID ledgerId);
 }
