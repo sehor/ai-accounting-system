@@ -3,6 +3,7 @@ package com.example.accounting.ledger;
 import com.example.accounting.identity.CurrentUserResolver;
 import com.example.accounting.identity.IdentityService;
 import com.example.accounting.ledger.internal.application.CashFlowTemplateProvisioner;
+import com.example.accounting.ledger.internal.application.ClosingBackupData;
 import com.example.accounting.ledger.internal.application.ReportFormulaMigrationService;
 import com.example.accounting.ledger.internal.port.LedgerBackupRepository;
 import com.example.accounting.shared.web.ApiProblemException;
@@ -49,7 +50,7 @@ public class LedgerBackupService {
     static final long MAX_ARCHIVE_BYTES = 100L * 1024 * 1024;
     static final long MAX_ATTACHMENT_BYTES = 20L * 1024 * 1024;
     private static final String FORMAT = "AI-ACCOUNTING-LEDGER-BACKUP";
-    private static final int FORMAT_VERSION = 5;
+    private static final int FORMAT_VERSION = 6;
     private static final List<TableDef> V1_TABLES = List.of(
             new TableDef("cash_flow_item"),
             new TableDef("dimension_type"),
@@ -72,7 +73,8 @@ public class LedgerBackupService {
     private static final List<TableDef> V1_WITH_FIXED_ASSETS = appendFixedAssetTables(V1_TABLES);
     private static final List<TableDef> V2_TABLES = appendExperienceTable(V1_WITH_FIXED_ASSETS);
     private static final List<TableDef> V3_TABLES = appendDimensionFactTables(V2_TABLES);
-    private static final List<TableDef> TABLES = appendFormulaRevisionTables(V3_TABLES);
+    private static final List<TableDef> V5_TABLES = appendFormulaRevisionTables(V3_TABLES);
+    private static final List<TableDef> TABLES = appendClosingTables(V5_TABLES);
 
     private final LedgerAccessService access;
     private final IdentityService identities;
@@ -272,11 +274,13 @@ public class LedgerBackupService {
             createOwner(ledgerId, actor.id());
 
             ObjectNode tables = (ObjectNode) archive.data().path("tables");
+            ClosingBackupData.prepare(source, tables, archive.version());
+            List<TableDef> restoreTables = archive.version() < 6 ? appendClosingTables(archive.tables()) : archive.tables();
             backfillBackupStandardAccountKeys(source, tables);
-            Map<UUID, UUID> idMap = idMap(tables, archive.tables());
+            Map<UUID, UUID> idMap = idMap(tables, restoreTables);
             idMap.put(uuid(source, "id"), ledgerId);
             restoreAttachments((ArrayNode) tables.path("document"), archive.entries());
-            for (TableDef table : archive.tables()) {
+            for (TableDef table : restoreTables) {
                 insertRows(table.name(), (ArrayNode) tables.path(table.name()),
                         ledgerId, actor.id(), idMap);
             }
@@ -287,7 +291,7 @@ public class LedgerBackupService {
             } else {
                 repository.normalizeRestoredDimensionCombinations(ledgerId);
             }
-            if (archive.version() < FORMAT_VERSION) {
+            if (archive.version() < 5) {
                 if (formulaMigration == null) {
                     throw new IllegalStateException("Report formula migration is not configured");
                 }
@@ -297,6 +301,7 @@ public class LedgerBackupService {
                     cashFlowProvisioner.provision(ledgerId);
                 }
             }
+            repository.validateRestoredClosingSources(ledgerId);
             if (projections == null) {
                 throw new IllegalStateException("Balance projection initialization is not configured");
             }
@@ -671,9 +676,10 @@ public class LedgerBackupService {
             tables = V2_TABLES;
         } else if (version == 3 && presentTables.equals(versionThreeTables)) {
             tables = V3_TABLES;
-        } else if ((version == FORMAT_VERSION || version == FORMAT_VERSION - 1)
-                && presentTables.equals(tableNames(TABLES))) {
+        } else if ((version == 4 || version == 5) && presentTables.equals(tableNames(V5_TABLES))) {
             // v4 与 v5 使用相同表集合；v5 起备份自然包含详细现金流项目与 CASH_FLOW 公式。
+            tables = V5_TABLES;
+        } else if (version == 6 && presentTables.equals(tableNames(TABLES))) {
             tables = TABLES;
         } else {
             throw invalid("The backup table set is incomplete or unsupported");
@@ -772,6 +778,14 @@ public class LedgerBackupService {
     private static List<TableDef> appendExperienceTable(List<TableDef> base) {
         List<TableDef> result = new ArrayList<>(base);
         result.add(new TableDef("accounting_experience"));
+        return List.copyOf(result);
+    }
+
+    private static List<TableDef> appendClosingTables(List<TableDef> base) {
+        List<TableDef> result = new ArrayList<>(base);
+        // Map source_id up front; insert steps after vouchers/assets for step.voucher_id.
+        result.add(new TableDef("period_closing_setting"));
+        result.add(new TableDef("period_closing_step"));
         return List.copyOf(result);
     }
 

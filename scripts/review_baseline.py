@@ -159,6 +159,11 @@ def run(db):
     zero = api("POST", path)
     evidence["R02"] = {"generated": generated, "zero": zero,
         "old_voucher": rows(db, "select id,status,deleted_at,source_type,source_id from voucher where id = %s", (generated["voucherId"],))}
+    ledger, root, accounts, periods = fixture("closing-backup")
+    evidence["fixtures"]["closing_source"] = ledger
+    expense = next(a["code"] for a in accounts.values() if a["category"] == "PERIOD_EXPENSE" and a["isLeaf"])
+    voucher(root, accounts, periods["2026-01"], "2026-01-15", debit=expense, amount="100")
+    api("POST", root + f"/period-closings/{periods['2026-01']}/steps/EXPENSE_TRANSFER:generate")
     configured = api("GET", root + "/period-closing-settings")
     api("PATCH", root + "/period-closing-settings", {"profitAccountId": configured["defaultProfitAccountId"],
         "retainedEarningsAccountId": configured["defaultRetainedEarningsAccountId"]})
@@ -166,6 +171,12 @@ def run(db):
     evidence["fixtures"]["closing_restored"] = restored
     evidence["R06"] = {table: rows(db, f"select count(*) n from {table} where ledger_id = %s", (restored,))
                         for table in ["period_closing_setting", "period_closing_step"]}
+    wait_ready(db, restored)
+    evidence["R06_fact_differences"] = reconcile(db, restored, "2026-01")
+    evidence["R06_sources"] = rows(db, """select s.id step_id, s.voucher_id, v.source_id,
+        s.period_id = v.period_id same_period, s.ledger_id = v.ledger_id same_ledger
+        from period_closing_step s join voucher v on v.id = s.voucher_id and v.ledger_id = s.ledger_id
+        where s.ledger_id = %s""", (restored,))
 
     ledger, root, accounts, periods = fixture("opening-profit", "2026-12-01")
     evidence["fixtures"]["opening_profit"] = ledger

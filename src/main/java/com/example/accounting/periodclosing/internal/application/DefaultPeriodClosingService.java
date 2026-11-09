@@ -34,6 +34,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 @Service
 public class DefaultPeriodClosingService implements PeriodClosingService, PeriodCloseGuard {
+    private static final String RESTORE_REVIEW_REQUIRED = "PERIOD_CLOSING_RESTORE_REVIEW_REQUIRED";
     private static final Set<LedgerRole> READ_ROLES = Set.of(LedgerRole.OWNER, LedgerRole.EDITOR,
             LedgerRole.REVIEWER, LedgerRole.VIEWER, LedgerRole.AGENT);
     private static final Set<LedgerRole> WRITE_ROLES = Set.of(LedgerRole.OWNER, LedgerRole.EDITOR);
@@ -67,6 +68,10 @@ public class DefaultPeriodClosingService implements PeriodClosingService, Period
         List<PeriodClosingStepType> required = requiredSteps(period.code());
         List<PeriodClosingResponses.Blocker> blockers = new ArrayList<>();
         List<PeriodClosingResponses.Step> steps = new ArrayList<>();
+        if (hasRestoreReview(ledgerId, periodId)) {
+            blockers.add(new PeriodClosingResponses.Blocker(RESTORE_REVIEW_REQUIRED, "结账来源待核对",
+                    "恢复的结账生成凭证来源未确认，请先依据原始备份和审计处理"));
+        }
         for (PeriodClosingStepType type : required) {
             PeriodClosingRepository.StepRecord record = closing.step(ledgerId, periodId, type)
                     .orElseGet(() -> pendingRecord(ledgerId, periodId, type));
@@ -99,6 +104,7 @@ public class DefaultPeriodClosingService implements PeriodClosingService, Period
                                                 PeriodClosingStepType type) {
         requireRole(actorId, ledgerId, WRITE_ROLES);
         PeriodClosingRepository.PeriodRecord period = period(ledgerId, periodId);
+        requireRestoreReviewed(ledgerId, periodId);
         if (!"OPEN".equals(period.status())) {
             throw problem(409, "PERIOD_STATE_INVALID", "期间状态无效", "只能在开放期间生成结账凭证");
         }
@@ -121,6 +127,7 @@ public class DefaultPeriodClosingService implements PeriodClosingService, Period
                                                  PeriodClosingStepType type, String reason) {
         requireRole(actorId, ledgerId, WRITE_ROLES);
         PeriodClosingRepository.PeriodRecord period = period(ledgerId, periodId);
+        requireRestoreReviewed(ledgerId, periodId);
         if (!"OPEN".equals(period.status())) {
             throw problem(409, "PERIOD_STATE_INVALID", "期间状态无效", "只能在开放期间重置结账步骤");
         }
@@ -181,6 +188,16 @@ public class DefaultPeriodClosingService implements PeriodClosingService, Period
     public List<String> blockers(UUID actorId, UUID ledgerId, UUID periodId) {
         PeriodClosingResponses.Status status = status(actorId, ledgerId, periodId);
         return status.blockers().stream().map(b -> b.code() + ": " + b.detail()).toList();
+    }
+
+    private boolean hasRestoreReview(UUID ledgerId, UUID periodId) {
+        return closing.steps(ledgerId, periodId).stream().anyMatch(step -> RESTORE_REVIEW_REQUIRED.equals(step.blockerCode()));
+    }
+
+    private void requireRestoreReviewed(UUID ledgerId, UUID periodId) {
+        if (hasRestoreReview(ledgerId, periodId)) {
+            throw problem(409, RESTORE_REVIEW_REQUIRED, "结账来源待核对", "请先核对恢复凭证的来源，确认前不能重新生成结账凭证");
+        }
     }
 
     private PeriodClosingResponses.Step generateDepreciation(UUID actorId, UUID ledgerId,
@@ -380,6 +397,7 @@ public class DefaultPeriodClosingService implements PeriodClosingService, Period
     private PeriodClosingRepository.StepRecord currentStep(
             UUID actorId, UUID ledgerId, PeriodClosingRepository.PeriodRecord period,
             PeriodClosingRepository.StepRecord record) {
+        if (RESTORE_REVIEW_REQUIRED.equals(record.blockerCode())) return record;
         if (record.voucherId() != null || record.status() == PeriodClosingStepStatus.GENERATED) {
             if (record.voucherId() == null) {
                 return transientState(record, PeriodClosingStepStatus.BLOCKED, record.amount(),

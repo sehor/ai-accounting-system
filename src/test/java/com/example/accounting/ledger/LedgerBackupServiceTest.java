@@ -18,6 +18,12 @@ import com.example.accounting.reporting.BalanceRebuildService;
 import com.example.accounting.reporting.BalanceRebuildRequests;
 import com.example.accounting.reporting.internal.port.BalanceRebuildRepository;
 import com.example.accounting.reporting.internal.port.BalanceProjectionRepository;
+import com.example.accounting.periodclosing.PeriodClosingService;
+import com.example.accounting.periodclosing.PeriodClosingRequests;
+import com.example.accounting.periodclosing.PeriodClosingStepType;
+import com.example.accounting.periodclosing.PeriodClosingStepStatus;
+import com.example.accounting.fixedasset.FixedAssetService;
+import com.example.accounting.fixedasset.FixedAssetRequests;
 import com.example.accounting.voucher.VoucherRequests;
 import com.example.accounting.voucher.VoucherService;
 import java.io.ByteArrayInputStream;
@@ -62,7 +68,8 @@ class LedgerBackupServiceTest {
             "audit_revision", "document", "document_extraction",
             "agent_tool_audit", "accounting_experience", "fixed_asset_category", "fixed_asset",
             "fixed_asset_change", "fixed_asset_depreciation_run", "fixed_asset_depreciation_line",
-            "fixed_asset_disposal", "fixed_asset_import_batch", "fixed_asset_import_row");
+            "fixed_asset_disposal", "fixed_asset_import_batch", "fixed_asset_import_row",
+            "period_closing_setting", "period_closing_step");
 
     @Autowired
     private LedgerBackupService backups;
@@ -97,6 +104,122 @@ class LedgerBackupServiceTest {
     @Autowired private BalanceRebuildService rebuildService;
     @Autowired private ReportingService reports;
     @Autowired private PlatformTransactionManager transactions;
+    @Autowired private PeriodClosingService closing;
+    @Autowired private FixedAssetService fixedAssets;
+
+    @Test
+    void restoresCustomClosingSettingsAndBidirectionalOwnershipThenRegeneratesAndResets() {
+        var owner = user(UUID.randomUUID());
+        UUID source = closingFixture(owner);
+        UUID originalStep = jdbc.queryForObject("select id from period_closing_step where ledger_id = ? and step_type = 'EXPENSE_TRANSFER'", UUID.class, source);
+        UUID restored = restoreLedger(owner, source);
+        var settings = closing.settings(owner.id(), restored);
+        assertThat(settings.profitAccountId()).isEqualTo(jdbc.queryForObject("select id from ledger_account where ledger_id = ? and name = 'custom profit'", UUID.class, restored));
+        assertThat(settings.retainedEarningsAccountId()).isEqualTo(jdbc.queryForObject("select id from ledger_account where ledger_id = ? and name = 'custom retained'", UUID.class, restored));
+        UUID period = ledgers.periodId(restored, "2026-01");
+        var step = jdbc.queryForMap("select id, voucher_id from period_closing_step where ledger_id = ? and step_type = 'EXPENSE_TRANSFER'", restored);
+        assertThat(step.get("id")).isNotEqualTo(originalStep);
+        assertThat(jdbc.queryForObject("select source_id from voucher where ledger_id = ? and id = ?", UUID.class, restored, step.get("voucher_id")))
+                .isEqualTo(step.get("id"));
+        assertThatThrownBy(() -> vouchers.delete(owner.id(), restored, (UUID) step.get("voucher_id")))
+                .isInstanceOfSatisfying(ApiProblemException.class, error -> assertThat(error.code()).isEqualTo("GENERATED_VOUCHER_MANAGED_BY_SOURCE"));
+        // IDs changed, so the source fingerprint requires revalidation rather than being silently blessed.
+        assertThat(closing.status(owner.id(), restored, period).steps().stream()
+                .filter(value -> value.step() == PeriodClosingStepType.EXPENSE_TRANSFER).findFirst().orElseThrow().status())
+                .isEqualTo(PeriodClosingStepStatus.STALE);
+        var regenerated = closing.generate(owner.id(), restored, period, PeriodClosingStepType.EXPENSE_TRANSFER);
+        assertThat(regenerated.voucherId()).isEqualTo(step.get("voucher_id"));
+        assertThat(regenerated.amount()).isEqualByComparingTo("100");
+        assertThat(closing.generate(owner.id(), restored, period, PeriodClosingStepType.EXPENSE_TRANSFER).voucherId()).isEqualTo(regenerated.voucherId());
+        closing.resetStep(owner.id(), restored, period, PeriodClosingStepType.EXPENSE_TRANSFER, "verify restored ownership");
+        assertThat(jdbc.queryForObject("select count(*) from voucher where id = ?", Integer.class, regenerated.voucherId())).isZero();
+        assertThat(jdbc.queryForObject("select count(*) from audit_revision where ledger_id = ? and aggregate_id = ? and action = 'DELETE'",
+                Integer.class, restored, regenerated.voucherId())).isPositive();
+    }
+
+    @Test
+    void restoresLegacyVersionsAsExplicitPendingReviewWithoutOldSourcePointersOrDuplicateTransfers() throws Exception {
+        var owner = user(UUID.randomUUID());
+        UUID source = closingFixture(owner);
+        byte[] archive = backups.backup(owner.id(), source);
+        for (int version = 1; version <= 5; version++) {
+            byte[] oldArchive = downgrade(archive, version);
+            UUID restored = backups.restore(owner, null, oldArchive.length, new ByteArrayInputStream(oldArchive)).id();
+            assertClosingReviewRequired(owner, restored);
+            // A v6 backup of a degraded restore must preserve the explicit block.
+            assertClosingReviewRequired(owner, restoreLedger(owner, restored));
+        }
+    }
+
+    @Test
+    void restoresFixedAssetDepreciationSourceAndAllowsItsOwningWorkflowToReset() {
+        var owner = user(UUID.randomUUID());
+        UUID source = ledgers.create(owner, createRequest("closing depreciation backup")).id();
+        UUID cash = ledgers.accountId(source, "1001");
+        UUID category = fixedAssets.createCategory(owner.id(), source, new FixedAssetRequests.CategoryCreate(
+                "FA-BACKUP", "depreciation backup", 36, BigDecimal.ZERO, cash, cash, cash, cash, cash, cash, cash)).id();
+        fixedAssets.createAsset(owner.id(), source, new FixedAssetRequests.AssetCreate(
+                category, "FA-BACKUP-1", "backup asset", BigDecimal.ONE, LocalDate.of(2025, 12, 1),
+                new BigDecimal("10000"), BigDecimal.ZERO, 36, BigDecimal.ZERO, BigDecimal.ZERO, 0, BigDecimal.ZERO,
+                null, null, null, null, null, null, null, null, null, null));
+        closing.generate(owner.id(), source, ledgers.periodId(source, "2026-01"), PeriodClosingStepType.DEPRECIATION);
+        UUID restored = restoreLedger(owner, source);
+        assertThat(jdbc.queryForObject("""
+                select count(*) from period_closing_step s join voucher v on v.ledger_id = s.ledger_id and v.id = s.voucher_id
+                join fixed_asset_depreciation_run r on r.ledger_id = v.ledger_id and r.id = v.source_id and r.voucher_id = v.id
+                where s.ledger_id = ? and s.step_type = 'DEPRECIATION' and s.period_id = r.period_id
+                """, Integer.class, restored)).isEqualTo(1);
+        closing.resetStep(owner.id(), restored, ledgers.periodId(restored, "2026-01"), PeriodClosingStepType.DEPRECIATION, "verify restored depreciation source");
+        assertThat(jdbc.queryForObject("select count(*) from fixed_asset_depreciation_run where ledger_id = ? and status = 'CANCELLED'", Integer.class, restored)).isEqualTo(1);
+    }
+
+    @Test
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
+    void rejectsAnUnmappedClosingSourceInVersionSixWithoutLeavingARestoredLedger() throws Exception {
+        var owner = user(UUID.randomUUID());
+        byte[] archive = new TransactionTemplate(transactions).execute(status -> backups.backup(owner.id(), closingFixture(owner)));
+        byte[] corrupted = rewriteArchive(archive, 6, tables -> tables.path("voucher").forEach(value -> {
+            if ("PERIOD_CLOSING".equals(value.path("source_type").asText())) ((ObjectNode) value).put("source_id", UUID.randomUUID().toString());
+        }));
+        String name = "invalid closing source " + UUID.randomUUID();
+        assertThatThrownBy(() -> backups.restore(owner, name, corrupted.length, new ByteArrayInputStream(corrupted)))
+                .isInstanceOfSatisfying(ApiProblemException.class, error -> assertThat(error.code()).isEqualTo("LEDGER_BACKUP_INVALID"));
+        assertThat(jdbc.queryForObject("select count(*) from ledger where name = ?", Integer.class, name)).isZero();
+    }
+
+    private UUID closingFixture(CurrentUserResolver.ResolvedUser owner) {
+        UUID ledger = ledgers.create(owner, createRequest("closing source backup")).id();
+        var defaults = closing.settings(owner.id(), ledger);
+        String profitParent = ledgers.findAccount(owner.id(), ledger, defaults.defaultProfitAccountId()).code();
+        String retainedParent = ledgers.findAccount(owner.id(), ledger, defaults.defaultRetainedEarningsAccountId()).code();
+        UUID profit = ledgers.createAccount(owner.id(), ledger, new LedgerRequests.AccountCreate(profitParent + "01", "custom profit", "EQUITY", "CREDIT")).id();
+        UUID retained = ledgers.createAccount(owner.id(), ledger, new LedgerRequests.AccountCreate(retainedParent + "01", "custom retained", "EQUITY", "CREDIT")).id();
+        closing.updateSettings(owner.id(), ledger, new PeriodClosingRequests.SettingsPatch(profit, retained));
+        UUID period = ledgers.periodId(ledger, "2026-01");
+        vouchers.create(owner.id(), ledger, new VoucherRequests.Create(period, LocalDate.of(2026, 1, 15), "记", "1", "closing backup facts", List.of(
+                new VoucherRequests.Line(ledgers.accountId(ledger, "5601"), "DEBIT", "CNY", new BigDecimal("100"), BigDecimal.ONE, "expense"),
+                new VoucherRequests.Line(ledgers.accountId(ledger, "3001"), "CREDIT", "CNY", new BigDecimal("100"), BigDecimal.ONE, "capital"))));
+        closing.generate(owner.id(), ledger, period, PeriodClosingStepType.EXPENSE_TRANSFER);
+        return ledger;
+    }
+
+    private void assertClosingReviewRequired(CurrentUserResolver.ResolvedUser owner, UUID ledger) {
+        String code = "PERIOD_CLOSING_RESTORE_REVIEW_REQUIRED";
+        UUID period = ledgers.periodId(ledger, "2026-01");
+        assertThat(jdbc.queryForObject("select count(*) from voucher where ledger_id = ? and source_type = 'PERIOD_CLOSING' and source_id is not null", Integer.class, ledger)).isZero();
+        var status = closing.status(owner.id(), ledger, period);
+        assertThat(status.canClose()).isFalse();
+        assertThat(status.blockers()).anyMatch(blocker -> code.equals(blocker.code()));
+        assertThat(status.steps()).allMatch(step -> step.status() == PeriodClosingStepStatus.BLOCKED);
+        UUID voucher = jdbc.queryForObject("select id from voucher where ledger_id = ? and source_type = 'PERIOD_CLOSING'", UUID.class, ledger);
+        assertThatThrownBy(() -> closing.generate(owner.id(), ledger, period, PeriodClosingStepType.EXPENSE_TRANSFER))
+                .isInstanceOfSatisfying(ApiProblemException.class, error -> assertThat(error.code()).isEqualTo(code));
+        assertThatThrownBy(() -> closing.resetStep(owner.id(), ledger, period, PeriodClosingStepType.EXPENSE_TRANSFER, "cannot bypass restore review"))
+                .isInstanceOfSatisfying(ApiProblemException.class, error -> assertThat(error.code()).isEqualTo(code));
+        assertThatThrownBy(() -> vouchers.delete(owner.id(), ledger, voucher))
+                .isInstanceOfSatisfying(ApiProblemException.class, error -> assertThat(error.code()).isEqualTo("GENERATED_VOUCHER_MANAGED_BY_SOURCE"));
+        assertThat(jdbc.queryForObject("select count(*) from voucher where ledger_id = ? and source_type = 'PERIOD_CLOSING' and deleted_at is null", Integer.class, ledger)).isEqualTo(1);
+    }
 
     @Test
     void initializesRestoredHistoryBeforeFurtherPostingIncludingClosedPeriods() {
@@ -601,6 +724,10 @@ class LedgerBackupServiceTest {
     }
 
     private byte[] downgrade(byte[] archive, int version) throws Exception {
+        return rewriteArchive(archive, version, tables -> { });
+    }
+
+    private byte[] rewriteArchive(byte[] archive, int version, java.util.function.Consumer<ObjectNode> mutation) throws Exception {
         Map<String, byte[]> entries = new LinkedHashMap<>();
         try (ZipInputStream zip = new ZipInputStream(new ByteArrayInputStream(archive))) {
             ZipEntry entry;
@@ -611,6 +738,10 @@ class LedgerBackupServiceTest {
         ObjectMapper mapper = new ObjectMapper().findAndRegisterModules();
         ObjectNode data = (ObjectNode) mapper.readTree(entries.get("data.json"));
         ObjectNode tables = (ObjectNode) data.path("tables");
+        if (version < 6) {
+            tables.remove("period_closing_setting");
+            tables.remove("period_closing_step");
+        }
         if (version == 1) {
             tables.remove("accounting_experience");
         }
@@ -642,6 +773,7 @@ class LedgerBackupServiceTest {
             data.path("tables").path("agent_tool_audit").forEach(
                     row -> ((ObjectNode) row).remove("duration_ms"));
         }
+        mutation.accept(tables);
         byte[] dataBytes = mapper.writeValueAsBytes(data);
         ObjectNode manifest = (ObjectNode) mapper.readTree(entries.get("manifest.json"));
         manifest.put("version", version);
