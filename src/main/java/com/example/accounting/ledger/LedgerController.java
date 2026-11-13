@@ -43,6 +43,12 @@ public class LedgerController {
         return ledgerService.list(user(request));
     }
 
+    @PostMapping("/{ledgerId}/periods:extend")
+    public List<LedgerResponses.Period> extendPeriods(HttpServletRequest request, @PathVariable UUID ledgerId,
+            @Valid @RequestBody LedgerRequests.PeriodExtension body) {
+        return ledgerService.extendPeriods(user(request), ledgerId, body);
+    }
+
     @PostMapping
     @ResponseStatus(HttpStatus.CREATED)
     public Ledger create(HttpServletRequest request, @Valid @RequestBody LedgerRequests.Create body) {

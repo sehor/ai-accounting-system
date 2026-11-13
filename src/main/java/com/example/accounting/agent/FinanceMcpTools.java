@@ -758,6 +758,14 @@ public class FinanceMcpTools {
                 () -> documentDraftService.find(actorId, ledgerId, documentId));
     }
 
+    @McpTool(name = "extend_accounting_periods", description = "OWNER only: append consecutive months through targetMonth (YYYY-MM); same target is idempotent; refuses pending/failed projections")
+    @PreAuthorize("isAuthenticated()")
+    public List<LedgerResponses.Period> extendAccountingPeriods(@McpToolParam UUID ledgerId, @McpToolParam String targetMonth) {
+        UUID actorId = actor();
+        return audited(actorId, "extend_accounting_periods", ledgerId, targetMonth,
+                () -> ledgerService.extendPeriods(actorId, ledgerId, new LedgerRequests.PeriodExtension(targetMonth)));
+    }
+
     @McpTool(name = "update_document_voucher_draft", description = "Save incomplete document draft without posting; expectedVersion is required")
     @PreAuthorize("isAuthenticated()")
     public com.example.accounting.documents.DocumentDraft updateDocumentVoucherDraft(

@@ -102,6 +102,34 @@ public class JdbcLedgerRepository implements LedgerRepository {
     }
 
     @Override
+    public boolean periodChainReady(UUID ledgerId) {
+        return Boolean.TRUE.equals(jdbc.queryForObject("""
+                select not exists (
+                    select 1 from accounting_period p left join balance_projection_state s
+                    on s.ledger_id=p.ledger_id and s.period_id=p.id
+                    where p.ledger_id=? and (s.period_id is null or s.status <> 'READY'
+                    or coalesce(s.last_enqueued_event_id,0) <> coalesce(s.last_applied_event_id,0)))
+                and not exists (select 1 from balance_rebuild_job where ledger_id=?
+                    and status in ('QUEUED','RUNNING'))
+                """, Boolean.class, ledgerId, ledgerId));
+    }
+
+    @Override
+    public void carryForwardDimensions(UUID ledgerId, UUID previousPeriodId, UUID nextPeriodId) {
+        jdbc.update("""
+                insert into dimension_period_balance (ledger_id,period_id,account_id,dimension_combination_id,
+                    currency,opening_debit_original,opening_credit_original,closing_debit_original,closing_credit_original,
+                    opening_debit_base,opening_credit_base,closing_debit_base,closing_credit_base)
+                select ledger_id,?,account_id,dimension_combination_id,currency,
+                    closing_debit_original,closing_credit_original,closing_debit_original,closing_credit_original,
+                    closing_debit_base,closing_credit_base,closing_debit_base,closing_credit_base
+                from dimension_period_balance where ledger_id=? and period_id=?
+                and (closing_debit_original<>0 or closing_credit_original<>0
+                    or closing_debit_base<>0 or closing_credit_base<>0)
+                """, nextPeriodId, ledgerId, previousPeriodId);
+    }
+
+    @Override
     public List<LedgerResponses.Ledger> list(UUID actorId) {
         return jdbc.query("""
                 select l.id, l.name, l.description, l.accounting_standard_code, l.accounting_standard_version,

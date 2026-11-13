@@ -53,6 +53,8 @@ public interface LedgerService {
 
     List<LedgerResponses.Period> listPeriods(UUID actorId, UUID ledgerId);
 
+    List<LedgerResponses.Period> extendPeriods(UUID actorId, UUID ledgerId, LedgerRequests.PeriodExtension request);
+
     LedgerResponses.Period closePeriod(UUID actorId, UUID ledgerId, UUID periodId,
                                        LedgerRequests.PeriodAction request);
 
