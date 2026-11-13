@@ -70,6 +70,7 @@ public class FinanceMcpTools {
     private final VoucherService voucherService;
     private final DocumentService documentService;
     private final ExtractionService extractionService;
+    private final com.example.accounting.documents.DocumentDraftService documentDraftService;
     private final JobService jobService;
     private final AsyncAgentToolAuditService audits;
     private final Validator validator;
@@ -83,6 +84,7 @@ public class FinanceMcpTools {
                            AccountExchangeService accountExchange, KingdeeExchange kingdeeExchange,
                            ReportingService reportingService, VoucherService voucherService,
                            DocumentService documentService, ExtractionService extractionService,
+                           com.example.accounting.documents.DocumentDraftService documentDraftService,
                            JobService jobService, AsyncAgentToolAuditService audits, Validator validator) {
         this.currentUserResolver = currentUserResolver;
         this.identityService = identityService;
@@ -97,6 +99,7 @@ public class FinanceMcpTools {
         this.voucherService = voucherService;
         this.documentService = documentService;
         this.extractionService = extractionService;
+        this.documentDraftService = documentDraftService;
         this.jobService = jobService;
         this.audits = audits;
         this.validator = validator;
@@ -736,14 +739,42 @@ public class FinanceMcpTools {
     }
 
     @McpTool(name = "create_voucher_draft_from_document_standard",
-            description = "Create voucher from document")
+            description = "Create an editable document draft without posting; complete and confirm separately")
     @PreAuthorize("isAuthenticated()")
-    public VoucherResponses.Voucher createVoucherDraftFromDocumentStandard(
+    public com.example.accounting.documents.DocumentDraft createVoucherDraftFromDocumentStandard(
             @McpToolParam UUID ledgerId,
             @McpToolParam UUID documentId) {
         UUID actorId = actor();
         return audited(actorId, "create_voucher_draft_from_document_standard", ledgerId, documentId.toString(),
                 () -> extractionService.createVoucherDraft(actorId, ledgerId, documentId));
+    }
+
+    @McpTool(name = "get_document_voucher_draft", description = "Read a document draft, pending fields and confirmation link")
+    @PreAuthorize("isAuthenticated()")
+    public com.example.accounting.documents.DocumentDraft getDocumentVoucherDraft(
+            @McpToolParam UUID ledgerId, @McpToolParam UUID documentId) {
+        UUID actorId = actor();
+        return audited(actorId, "get_document_voucher_draft", ledgerId, documentId.toString(),
+                () -> documentDraftService.find(actorId, ledgerId, documentId));
+    }
+
+    @McpTool(name = "update_document_voucher_draft", description = "Save incomplete document draft without posting; expectedVersion is required")
+    @PreAuthorize("isAuthenticated()")
+    public com.example.accounting.documents.DocumentDraft updateDocumentVoucherDraft(
+            @McpToolParam UUID ledgerId, @McpToolParam UUID documentId,
+            @McpToolParam com.example.accounting.documents.DocumentDraft.Update request) {
+        UUID actorId = actor();
+        return audited(actorId, "update_document_voucher_draft", ledgerId, documentId.toString(),
+                () -> documentDraftService.update(actorId, ledgerId, documentId, request));
+    }
+
+    @McpTool(name = "confirm_document_voucher_draft", description = "Explicitly confirm completed document draft and post once; owner/editor only")
+    @PreAuthorize("isAuthenticated()")
+    public VoucherResponses.Voucher confirmDocumentVoucherDraft(
+            @McpToolParam UUID ledgerId, @McpToolParam UUID documentId, @McpToolParam Long expectedVersion) {
+        UUID actorId = actor();
+        return audited(actorId, "confirm_document_voucher_draft", ledgerId, documentId.toString(),
+                () -> documentDraftService.confirm(actorId, ledgerId, documentId, expectedVersion));
     }
 
     @McpTool(name = "ensure_account", description = "Ensure account exists")
@@ -1067,9 +1098,9 @@ public class FinanceMcpTools {
     }
 
     @McpTool(name = "create_voucher_draft_from_document",
-            description = "Create voucher from extraction")
+            description = "Create an editable extraction draft without posting; complete and confirm separately")
     @PreAuthorize("isAuthenticated()")
-    public VoucherResponses.Voucher createVoucherDraftFromDocument(
+    public com.example.accounting.documents.DocumentDraft createVoucherDraftFromDocument(
             @McpToolParam UUID ledgerId,
             @McpToolParam UUID documentId) {
         UUID actorId = actor();

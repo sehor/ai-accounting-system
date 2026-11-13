@@ -10,11 +10,8 @@ import com.example.accounting.documents.internal.port.ExtractionRepository;
 import com.example.accounting.ledger.LedgerAccessService;
 import com.example.accounting.ledger.LedgerRole;
 import com.example.accounting.shared.web.ApiProblemException;
-import com.fasterxml.jackson.databind.ObjectMapper;
-import com.example.accounting.voucher.VoucherRequests;
-import com.example.accounting.voucher.VoucherResponses;
-import com.example.accounting.voucher.VoucherService;
-import java.math.BigDecimal;
+import com.example.accounting.documents.DocumentDraft;
+import com.example.accounting.documents.DocumentDraftService;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.util.HexFormat;
@@ -28,18 +25,17 @@ import org.springframework.transaction.annotation.Transactional;
 public class DefaultExtractionService implements ExtractionService {
 
     private final DocumentService documentService;
-    private final VoucherService voucherService;
+    private final DocumentDraftService draftService;
     private final DocumentRepository documents;
     private final ExtractionRepository extractions;
     private final LedgerAccessService ledgerAccess;
     private final DocumentExtractor extractor;
-    private final ObjectMapper objectMapper = new ObjectMapper().findAndRegisterModules();
 
-    public DefaultExtractionService(DocumentService documentService, VoucherService voucherService,
+    public DefaultExtractionService(DocumentService documentService, DocumentDraftService draftService,
                                     DocumentRepository documents, ExtractionRepository extractions,
                                     LedgerAccessService ledgerAccess, DocumentExtractor extractor) {
         this.documentService = documentService;
-        this.voucherService = voucherService;
+        this.draftService = draftService;
         this.documents = documents;
         this.extractions = extractions;
         this.ledgerAccess = ledgerAccess;
@@ -75,54 +71,14 @@ public class DefaultExtractionService implements ExtractionService {
 
     @Override
     @Transactional
-    public VoucherResponses.Voucher createVoucherDraft(UUID actorId, UUID ledgerId, UUID documentId) {
-        return createVoucherDraft(actorId, ledgerId, documentId, false);
+    public DocumentDraft createVoucherDraft(UUID actorId, UUID ledgerId, UUID documentId) {
+        return draftService.create(actorId, ledgerId, documentId);
     }
 
     @Override
     @Transactional
-    public VoucherResponses.Voucher createAgentVoucherDraft(UUID actorId, UUID ledgerId, UUID documentId) {
-        return createVoucherDraft(actorId, ledgerId, documentId, true);
-    }
-
-    private VoucherResponses.Voucher createVoucherDraft(
-            UUID actorId, UUID ledgerId, UUID documentId, boolean agentTool) {
-        requireWriteRole(actorId, ledgerId);
-        documentService.find(actorId, ledgerId, documentId);
-        ExtractionRepository.OpenPeriod period = extractions.firstOpenPeriod(ledgerId)
-                .orElseThrow(() -> problem("The ledger has no open period for the extraction"));
-        UUID debitAccount = account(ledgerId, "1001");
-        UUID creditAccount = account(ledgerId, "3001");
-        ExtractionResponses.Extraction extraction = extractions.list(ledgerId, documentId).stream()
-                .filter(item -> !"mock".equals(item.provider())).reduce((first, second) -> second)
-                .orElseThrow(() -> problem("The document has no successful real extraction"));
-        BigDecimal amount;
-        BigDecimal exchangeRate;
-        String currency;
-        try {
-            var result = objectMapper.readTree(extraction.structuredResult());
-            amount = new BigDecimal(result.path("totalAmount").asText());
-            exchangeRate = new BigDecimal(result.path("exchangeRate").asText());
-            currency = result.path("currency").asText();
-        } catch (Exception exception) {
-            throw problem("The extraction result cannot be converted to a voucher");
-        }
-        // ponytail: v1 uses fixed clearing accounts; replace with reviewed account-classification rules when needed.
-        VoucherRequests.Create request = new VoucherRequests.Create(period.id(), period.startDate(), "GENERAL",
-                "DOC-" + documentId.toString().substring(0, 8), "Document extraction draft",
-                List.of(new VoucherRequests.Line(debitAccount, "DEBIT", currency, amount,
-                                exchangeRate, "Document extraction"),
-                        new VoucherRequests.Line(creditAccount, "CREDIT", currency, amount,
-                                exchangeRate, "Document extraction")));
-        String key = "document-extraction:" + documentId;
-        return agentTool
-                ? voucherService.createAgentDraft(actorId, ledgerId, request, key)
-                : voucherService.create(actorId, ledgerId, request, key);
-    }
-
-    private UUID account(UUID ledgerId, String code) {
-        return extractions.findAccount(ledgerId, code)
-                .orElseThrow(() -> problem("The ledger has no default accounts for the extraction"));
+    public DocumentDraft createAgentVoucherDraft(UUID actorId, UUID ledgerId, UUID documentId) {
+        return draftService.create(actorId, ledgerId, documentId);
     }
 
     private void requireWriteRole(UUID actorId, UUID ledgerId) {

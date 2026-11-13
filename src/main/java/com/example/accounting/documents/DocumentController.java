@@ -26,12 +26,14 @@ public class DocumentController {
     private final CurrentUserResolver currentUserResolver;
     private final DocumentService documentService;
     private final ExtractionService extractionService;
+    private final DocumentDraftService draftService;
 
     public DocumentController(CurrentUserResolver currentUserResolver, DocumentService documentService,
-                              ExtractionService extractionService) {
+                              ExtractionService extractionService, DocumentDraftService draftService) {
         this.currentUserResolver = currentUserResolver;
         this.documentService = documentService;
         this.extractionService = extractionService;
+        this.draftService = draftService;
     }
 
     @PostMapping(consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
@@ -78,9 +80,27 @@ public class DocumentController {
     }
 
     @PostMapping("/{documentId}:create-voucher-draft")
-    public com.example.accounting.voucher.VoucherResponses.Voucher createVoucherDraft(
+    public DocumentDraft createVoucherDraft(
             HttpServletRequest request, @PathVariable UUID ledgerId, @PathVariable UUID documentId) {
         return extractionService.createVoucherDraft(user(request), ledgerId, documentId);
+    }
+
+    @GetMapping("/{documentId}/voucher-draft")
+    public DocumentDraft getDocumentVoucherDraft(HttpServletRequest request, @PathVariable UUID ledgerId, @PathVariable UUID documentId) {
+        return draftService.find(user(request), ledgerId, documentId);
+    }
+
+    @org.springframework.web.bind.annotation.PutMapping("/{documentId}/voucher-draft")
+    public DocumentDraft updateDocumentVoucherDraft(HttpServletRequest request, @PathVariable UUID ledgerId,
+            @PathVariable UUID documentId, @org.springframework.web.bind.annotation.RequestBody DocumentDraft.Update body) {
+        return draftService.update(user(request), ledgerId, documentId, body);
+    }
+
+    @PostMapping("/{documentId}/voucher-draft:confirm")
+    public com.example.accounting.voucher.VoucherResponses.Voucher confirmDocumentVoucherDraft(HttpServletRequest request,
+            @PathVariable UUID ledgerId, @PathVariable UUID documentId,
+            @org.springframework.web.bind.annotation.RequestBody DocumentDraft.Confirmation body) {
+        return draftService.confirm(user(request), ledgerId, documentId, body.expectedVersion());
     }
 
     private UUID user(HttpServletRequest request) {

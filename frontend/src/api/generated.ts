@@ -47,6 +47,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/ledgers/{ledgerId}/documents/{documentId}/voucher-draft": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["getDocumentVoucherDraft"];
+        put: operations["updateDocumentVoucherDraft"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/ledgers/{ledgerId}/account-imports/{importId}/rows/{rowNo}": {
         parameters: {
             query?: never;
@@ -601,6 +617,22 @@ export interface paths {
         get?: never;
         put?: never;
         post: operations["createVoucherDraft"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/ledgers/{ledgerId}/documents/{documentId}/voucher-draft:confirm": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["confirmDocumentVoucherDraft"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1776,6 +1808,42 @@ export interface components {
             dimensions: components["schemas"]["OpeningBalanceDimensionResponse"][];
         };
         /** @default null */
+        DocumentDraftContent: {
+            /**
+             * Format: date
+             * @default
+             */
+            voucherDate: string | null;
+            /** @default  */
+            summary: string | null;
+            lines: components["schemas"]["VoucherLineRequest"][];
+        };
+        /** @default null */
+        DocumentDraftUpdate: {
+            /** Format: int64 */
+            expectedVersion: number;
+            content: components["schemas"]["DocumentDraftContent"];
+        };
+        /** @default null */
+        DocumentVoucherDraft: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            documentId: string;
+            /** Format: uuid */
+            extractionId: string;
+            status: string;
+            /** Format: int64 */
+            version: number;
+            content: components["schemas"]["DocumentDraftContent"];
+            pendingFields: string[];
+            /**
+             * Format: uuid
+             * @default
+             */
+            voucherId: string | null;
+        };
+        /** @default null */
         AccountImportDecision: {
             /** @default  */
             action: string | null;
@@ -2529,6 +2597,11 @@ export interface components {
             structuredResult: string;
         };
         /** @default null */
+        DocumentDraftConfirmation: {
+            /** Format: int64 */
+            expectedVersion: number;
+        };
+        /** @default null */
         DimensionValuesBatchRequest: {
             dimensionTypeIds: string[];
         };
@@ -2797,6 +2870,15 @@ export interface components {
             code: string;
             name: string;
             required: boolean;
+        };
+        /** @default null */
+        AccountImportCommitRequest: {
+            /**
+             * @description 预期导入模式，提供时将进行一致性校验
+             * @default
+             * @enum {string|null}
+             */
+            expectedMode: "APPEND" | "OVERWRITE" | null;
         };
         /** @default null */
         AdminUser: {
@@ -3646,6 +3728,56 @@ export interface operations {
                 };
                 content: {
                     "*/*": components["schemas"]["OpeningBalanceResponse"][];
+                };
+            };
+        };
+    };
+    getDocumentVoucherDraft: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                ledgerId: string;
+                documentId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["DocumentVoucherDraft"];
+                };
+            };
+        };
+    };
+    updateDocumentVoucherDraft: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                ledgerId: string;
+                documentId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DocumentDraftUpdate"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["DocumentVoucherDraft"];
                 };
             };
         };
@@ -4728,6 +4860,33 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
+                    "*/*": components["schemas"]["DocumentVoucherDraft"];
+                };
+            };
+        };
+    };
+    confirmDocumentVoucherDraft: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                ledgerId: string;
+                documentId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DocumentDraftConfirmation"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
                     "*/*": components["schemas"]["Voucher"];
                 };
             };
@@ -5025,7 +5184,9 @@ export interface operations {
     };
     commit: {
         parameters: {
-            query?: never;
+            query?: {
+                expectedMode?: "APPEND" | "OVERWRITE";
+            };
             header?: never;
             path: {
                 ledgerId: string;
@@ -5033,7 +5194,11 @@ export interface operations {
             };
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["AccountImportCommitRequest"];
+            };
+        };
         responses: {
             /** @description OK */
             200: {

@@ -50,7 +50,7 @@ public class LedgerBackupService {
     static final long MAX_ARCHIVE_BYTES = 100L * 1024 * 1024;
     static final long MAX_ATTACHMENT_BYTES = 20L * 1024 * 1024;
     private static final String FORMAT = "AI-ACCOUNTING-LEDGER-BACKUP";
-    private static final int FORMAT_VERSION = 6;
+    private static final int FORMAT_VERSION = 7;
     private static final List<TableDef> V1_TABLES = List.of(
             new TableDef("cash_flow_item"),
             new TableDef("dimension_type"),
@@ -74,7 +74,8 @@ public class LedgerBackupService {
     private static final List<TableDef> V2_TABLES = appendExperienceTable(V1_WITH_FIXED_ASSETS);
     private static final List<TableDef> V3_TABLES = appendDimensionFactTables(V2_TABLES);
     private static final List<TableDef> V5_TABLES = appendFormulaRevisionTables(V3_TABLES);
-    private static final List<TableDef> TABLES = appendClosingTables(V5_TABLES);
+    private static final List<TableDef> V6_TABLES = appendClosingTables(V5_TABLES);
+    private static final List<TableDef> TABLES = appendDocumentDraftTable(V6_TABLES);
 
     private final LedgerAccessService access;
     private final IdentityService identities;
@@ -275,6 +276,7 @@ public class LedgerBackupService {
 
             ObjectNode tables = (ObjectNode) archive.data().path("tables");
             ClosingBackupData.prepare(source, tables, archive.version());
+            validateDocumentDraftSources(tables);
             List<TableDef> restoreTables = archive.version() < 6 ? appendClosingTables(archive.tables()) : archive.tables();
             backfillBackupStandardAccountKeys(source, tables);
             Map<UUID, UUID> idMap = idMap(tables, restoreTables);
@@ -460,6 +462,9 @@ public class LedgerBackupService {
                 throw invalid("A backup table contains a non-object row: " + table);
             }
             ObjectNode row = (ObjectNode) value;
+            if ("document_voucher_draft".equals(table)) {
+                remapDraftReferences(row.path("content"), idMap);
+            }
             if ("ledger_account".equals(table) && row.hasNonNull("code")) {
                 row.put("code", row.path("code").asText().replace(".", "").replace("-", ""));
             }
@@ -679,7 +684,9 @@ public class LedgerBackupService {
         } else if ((version == 4 || version == 5) && presentTables.equals(tableNames(V5_TABLES))) {
             // v4 与 v5 使用相同表集合；v5 起备份自然包含详细现金流项目与 CASH_FLOW 公式。
             tables = V5_TABLES;
-        } else if (version == 6 && presentTables.equals(tableNames(TABLES))) {
+        } else if (version == 6 && presentTables.equals(tableNames(V6_TABLES))) {
+            tables = V6_TABLES;
+        } else if (version == 7 && presentTables.equals(tableNames(TABLES))) {
             tables = TABLES;
         } else {
             throw invalid("The backup table set is incomplete or unsupported");
@@ -779,6 +786,60 @@ public class LedgerBackupService {
         List<TableDef> result = new ArrayList<>(base);
         result.add(new TableDef("accounting_experience"));
         return List.copyOf(result);
+    }
+
+    private static List<TableDef> appendDocumentDraftTable(List<TableDef> base) {
+        List<TableDef> result = new ArrayList<>(base);
+        result.add(new TableDef("document_voucher_draft"));
+        return List.copyOf(result);
+    }
+
+    private void remapDraftReferences(JsonNode content, Map<UUID, UUID> idMap) {
+        for (JsonNode line : content.path("lines")) {
+            remapDraftReference(line, "accountId", idMap);
+            remapDraftReference(line, "cashFlowItemId", idMap);
+            for (JsonNode dimension : line.path("dimensions")) {
+                remapDraftReference(dimension, "dimensionTypeId", idMap);
+                remapDraftReference(dimension, "dimensionValueId", idMap);
+            }
+        }
+    }
+
+    private void validateDocumentDraftSources(ObjectNode tables) {
+        Map<String, JsonNode> vouchers = new HashMap<>();
+        tables.path("voucher").forEach(v -> vouchers.put(v.path("id").asText(), v));
+        Map<String, JsonNode> extractions = new HashMap<>();
+        tables.path("document_extraction").forEach(e -> extractions.put(e.path("id").asText(), e));
+        Set<String> linked = new HashSet<>();
+        for (JsonNode draft : tables.path("document_voucher_draft")) {
+            JsonNode extraction = extractions.get(draft.path("extraction_id").asText());
+            if (extraction == null || !draft.path("document_id").equals(extraction.path("document_id"))) {
+                throw invalid("Document draft extraction source is inconsistent");
+            }
+            if (draft.hasNonNull("voucher_id")) {
+                String id = draft.path("voucher_id").asText();
+                JsonNode voucher = vouchers.get(id);
+                if (voucher == null || !"DOCUMENT".equals(voucher.path("source_type").asText())
+                        || !draft.path("document_id").equals(voucher.path("source_id")) || !linked.add(id)) {
+                    throw invalid("Document draft voucher ownership is inconsistent");
+                }
+            }
+        }
+        for (JsonNode voucher : vouchers.values()) {
+            if ("DOCUMENT".equals(voucher.path("source_type").asText()) && !linked.contains(voucher.path("id").asText())) {
+                throw invalid("Document voucher is missing its owning draft");
+            }
+        }
+    }
+
+    private void remapDraftReference(JsonNode node, String field, Map<UUID, UUID> idMap) {
+        if (!node.hasNonNull(field)) return;
+        UUID previous;
+        try { previous = UUID.fromString(node.path(field).asText()); }
+        catch (IllegalArgumentException e) { throw invalid("Invalid document draft reference: " + field); }
+        UUID mapped = idMap.get(previous);
+        if (mapped == null) throw invalid("Missing document draft reference: " + field);
+        ((ObjectNode) node).put(field, mapped.toString());
     }
 
     private static List<TableDef> appendClosingTables(List<TableDef> base) {

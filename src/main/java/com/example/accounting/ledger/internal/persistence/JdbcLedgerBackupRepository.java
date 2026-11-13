@@ -31,6 +31,7 @@ public class JdbcLedgerBackupRepository implements LedgerBackupRepository {
             Map.entry("report_formula_account_reference", "revision_id, account_id"),
             Map.entry("audit_revision", "created_at, id"),
             Map.entry("document", "created_at, id"), Map.entry("document_extraction", "created_at, id"),
+            Map.entry("document_voucher_draft", "created_at, id"),
             Map.entry("agent_tool_audit", "created_at, id"),
             Map.entry("accounting_experience", "updated_at, id"),
             Map.entry("fixed_asset_category", "code, id"),

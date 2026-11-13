@@ -33,6 +33,7 @@ public final class AgentContextResponses {
             new ToolGroup("vouchers", List.of(
                     "list_vouchers", "get_voucher", "create_voucher", "create_voucher_draft",
                     "create_voucher_draft_from_document", "create_voucher_draft_from_document_standard",
+                    "get_document_voucher_draft", "update_document_voucher_draft", "confirm_document_voucher_draft",
                     "validate_voucher", "validate_voucher_standard", "submit_voucher", "approve_voucher",
                     "reject_voucher", "post_voucher", "post_voucher_standard", "update_voucher",
                     "delete_voucher", "list_voucher_revisions",
