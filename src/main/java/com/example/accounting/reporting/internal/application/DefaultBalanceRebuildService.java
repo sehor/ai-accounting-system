@@ -27,6 +27,8 @@ public class DefaultBalanceRebuildService implements BalanceRebuildService {
     @Transactional
     public BalanceRebuildResponses.Job request(UUID actorId, UUID ledgerId, BalanceRebuildRequests.Create request) {
         requireOwner(actorId, ledgerId);
+        jobs.lockLedger(ledgerId);
+        requireOwner(actorId, ledgerId);
         String from = normalize(request.periodFrom());
         String to = normalize(request.periodTo());
         if ((from == null) != (to == null) || (from != null && from.compareTo(to) > 0)) {

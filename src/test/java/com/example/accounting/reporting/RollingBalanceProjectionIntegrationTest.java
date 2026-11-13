@@ -47,8 +47,77 @@ class RollingBalanceProjectionIntegrationTest {
     @Autowired
     private JdbcTemplate jdbc;
 
+    @Autowired
+    private org.springframework.transaction.PlatformTransactionManager transactions;
+
     /** Detailed cash flow item attached to test lines so external cash vouchers stay classified. */
     private UUID defaultCashItem;
+
+    @Test
+    void voucherCommandsWaitForLedgerBeforeTakingPeriodLocks() throws Exception {
+        for (String action : List.of("CREATE", "UPDATE", "DELETE")) {
+            UUID actor = UUID.randomUUID();
+            UUID ledger = ledgers.create(new CurrentUserResolver.ResolvedUser(actor, "lock-order", actor.toString()),
+                    new LedgerRequests.Create("deterministic lock order", "SME", "v1", "CNY", LocalDate.of(2026, 1, 1), false)).id();
+            UUID january = period(ledger, "2026-01");
+            UUID cash = account(ledger, "1001");
+            UUID capital = account(ledger, "3001");
+            var initial = new VoucherRequests.Create(january, LocalDate.of(2026, 1, 15), "记", null,
+                    "lock-order fixture", List.of(line(cash, "DEBIT", "100"), line(capital, "CREDIT", "100")));
+            var previous = action.equals("CREATE") ? null : vouchers.create(actor, ledger, initial);
+            var changed = new VoucherRequests.Update(previous == null ? 0L : previous.version(), january, LocalDate.of(2026, 1, 15),
+                    "记", previous == null ? "1" : previous.voucherNumber(), "lock-order update",
+                    List.of(line(cash, "DEBIT", "50"), line(capital, "CREDIT", "50")));
+            var executor = java.util.concurrent.Executors.newSingleThreadExecutor();
+            var started = new java.util.concurrent.CountDownLatch(1);
+            var writerPid = new java.util.concurrent.atomic.AtomicInteger();
+            java.util.concurrent.Future<?> writing = null;
+            RuntimeException periodLockFailure = null;
+            try (var connection = jdbc.getDataSource().getConnection()) {
+                connection.setAutoCommit(false);
+                var holder = new JdbcTemplate(new org.springframework.jdbc.datasource.SingleConnectionDataSource(connection, true));
+                Integer holderPid = holder.queryForObject("select pg_backend_pid()", Integer.class);
+                holder.queryForObject("select id from ledger where id = ? for update", UUID.class, ledger);
+                try {
+                    writing = executor.submit(() -> new org.springframework.transaction.support.TransactionTemplate(transactions).execute(status -> {
+                        writerPid.set(jdbc.queryForObject("select pg_backend_pid()", Integer.class));
+                        started.countDown();
+                        return switch (action) {
+                            case "CREATE" -> vouchers.create(actor, ledger, initial);
+                            case "UPDATE" -> vouchers.update(actor, ledger, previous.id(), changed);
+                            case "DELETE" -> { vouchers.delete(actor, ledger, previous.id()); yield null; }
+                            default -> throw new IllegalStateException(action);
+                        };
+                    }));
+                    assertThat(started.await(5, java.util.concurrent.TimeUnit.SECONDS)).isTrue();
+                    boolean waitsForHolder = false;
+                    for (int attempt = 0; attempt < 250; attempt++) {
+                        waitsForHolder = Boolean.TRUE.equals(holder.queryForObject(
+                                "select ? = any(pg_blocking_pids(?))", Boolean.class, holderPid, writerPid.get()));
+                        if (waitsForHolder) break;
+                        Thread.sleep(20);
+                    }
+                    assertThat(waitsForHolder).as("writer must reach the held ledger lock").isTrue();
+                    holder.execute("set local lock_timeout = '250ms'");
+                    try {
+                        holder.queryForObject("select id from accounting_period where ledger_id = ? and id = ? for update",
+                                UUID.class, ledger, january);
+                    } catch (RuntimeException failure) {
+                        periodLockFailure = failure;
+                    }
+                } finally {
+                    // Release A before waiting for B, including the pre-fix timeout case.
+                    connection.rollback();
+                    if (writing != null) writing.get(10, java.util.concurrent.TimeUnit.SECONDS);
+                }
+            } finally {
+                executor.shutdownNow();
+            }
+            assertThat(periodLockFailure).as(action + " must not hold the period while waiting for the ledger").isNull();
+            assertThat(jdbc.queryForObject("select count(*) from voucher where ledger_id = ?", Integer.class, ledger))
+                    .isEqualTo(action.equals("DELETE") ? 0 : 1);
+        }
+    }
 
     @Test
     void asynchronouslyRollsLeafAndParentBalancesAcrossFuturePeriods() {

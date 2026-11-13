@@ -1,0 +1,61 @@
+R07 focused verification; 2026-11-09 Asia/Shanghai
+PostgreSQL 16.10 / READ_COMMITTED; isolated test_* schema for Spring tests.
+Running backend invariant: http://127.0.0.1:18080 / ai-accounting-test; fixture ledger only.
+MAVEN_OPTS=-Xmx256m -XX:MaxMetaspaceSize=192m; argLine=-Xmx384m -XX:MaxMetaspaceSize=192m
+mvnw -q -DargLine=<above> -Dtest=AccountingArchitectureTest,DefaultFixedAssetServiceAuditSnapshotTest,FixedAssetDepreciationDimensionsIntegrationTest,AccountExchangeIntegrationTest,PeriodClosingIntegrationTest,RollingBalanceProjectionIntegrationTest,TransactionLockOrderIntegrationTest,JdbcBalanceProjectionRepositoryTest,VoucherRenumberServiceTest,VoucherRenumberHttpInvariantTest,Stage3VoucherTest test
+Exit code 0; 93 tests; 0 failures; 0 errors; 0 skipped.
+
+-------------------------------------------------------------------------------
+Test set: com.example.accounting.AccountingArchitectureTest
+-------------------------------------------------------------------------------
+Tests run: 3, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 1.096 s -- in com.example.accounting.AccountingArchitectureTest
+
+-------------------------------------------------------------------------------
+Test set: com.example.accounting.fixedasset.DefaultFixedAssetServiceAuditSnapshotTest
+-------------------------------------------------------------------------------
+Tests run: 5, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 12.82 s -- in com.example.accounting.fixedasset.DefaultFixedAssetServiceAuditSnapshotTest
+
+-------------------------------------------------------------------------------
+Test set: com.example.accounting.fixedasset.FixedAssetDepreciationDimensionsIntegrationTest
+-------------------------------------------------------------------------------
+Tests run: 6, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 16.76 s -- in com.example.accounting.fixedasset.FixedAssetDepreciationDimensionsIntegrationTest
+
+-------------------------------------------------------------------------------
+Test set: com.example.accounting.ledger.AccountExchangeIntegrationTest
+-------------------------------------------------------------------------------
+Tests run: 20, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 4.580 s -- in com.example.accounting.ledger.AccountExchangeIntegrationTest
+
+-------------------------------------------------------------------------------
+Test set: com.example.accounting.periodclosing.PeriodClosingIntegrationTest
+-------------------------------------------------------------------------------
+Tests run: 17, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 11.23 s -- in com.example.accounting.periodclosing.PeriodClosingIntegrationTest
+
+-------------------------------------------------------------------------------
+Test set: com.example.accounting.reporting.internal.persistence.JdbcBalanceProjectionRepositoryTest
+-------------------------------------------------------------------------------
+Tests run: 2, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.003 s -- in com.example.accounting.reporting.internal.persistence.JdbcBalanceProjectionRepositoryTest
+
+-------------------------------------------------------------------------------
+Test set: com.example.accounting.reporting.RollingBalanceProjectionIntegrationTest
+-------------------------------------------------------------------------------
+Tests run: 8, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 6.262 s -- in com.example.accounting.reporting.RollingBalanceProjectionIntegrationTest
+
+-------------------------------------------------------------------------------
+Test set: com.example.accounting.reporting.TransactionLockOrderIntegrationTest
+-------------------------------------------------------------------------------
+Tests run: 8, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 3.102 s -- in com.example.accounting.reporting.TransactionLockOrderIntegrationTest
+
+-------------------------------------------------------------------------------
+Test set: com.example.accounting.voucher.internal.application.VoucherRenumberHttpInvariantTest
+-------------------------------------------------------------------------------
+Tests run: 1, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 2.090 s -- in com.example.accounting.voucher.internal.application.VoucherRenumberHttpInvariantTest
+
+-------------------------------------------------------------------------------
+Test set: com.example.accounting.voucher.internal.application.VoucherRenumberServiceTest
+-------------------------------------------------------------------------------
+Tests run: 3, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.193 s -- in com.example.accounting.voucher.internal.application.VoucherRenumberServiceTest
+
+-------------------------------------------------------------------------------
+Test set: com.example.accounting.voucher.Stage3VoucherTest
+-------------------------------------------------------------------------------
+Tests run: 20, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 1.336 s -- in com.example.accounting.voucher.Stage3VoucherTest

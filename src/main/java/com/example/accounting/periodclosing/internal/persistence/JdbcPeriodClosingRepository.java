@@ -21,6 +21,11 @@ public class JdbcPeriodClosingRepository implements PeriodClosingRepository {
     }
 
     @Override
+    public void lockLedger(UUID ledgerId) {
+        jdbc.queryForObject("select id from ledger where id = ? for no key update", UUID.class, ledgerId);
+    }
+
+    @Override
     public Optional<SettingRecord> setting(UUID ledgerId) {
         return Optional.ofNullable(jdbc.query("""
                 select ledger_id, profit_account_id, retained_earnings_account_id, version

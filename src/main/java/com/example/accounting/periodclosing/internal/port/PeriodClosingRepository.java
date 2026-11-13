@@ -10,6 +10,9 @@ import com.example.accounting.periodclosing.PeriodClosingStepStatus;
 import com.example.accounting.periodclosing.PeriodClosingStepType;
 
 public interface PeriodClosingRepository {
+    /** Acquire the ledger command lock before inserting or locking a source step. */
+    void lockLedger(UUID ledgerId);
+
     Optional<SettingRecord> setting(UUID ledgerId);
     void upsertSetting(UUID ledgerId, UUID profitAccountId, UUID retainedEarningsAccountId);
     Optional<StepRecord> step(UUID ledgerId, UUID periodId, PeriodClosingStepType type);

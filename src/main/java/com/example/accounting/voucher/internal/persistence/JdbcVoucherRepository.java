@@ -27,6 +27,11 @@ public class JdbcVoucherRepository implements VoucherRepository {
     }
 
     @Override
+    public void lockLedger(UUID ledgerId) {
+        jdbcTemplate.queryForObject("select id from ledger where id = ? for no key update", UUID.class, ledgerId);
+    }
+
+    @Override
     public boolean reserveIdempotency(UUID ledgerId, UUID actorId, String key, String requestHash, UUID voucherId) {
         return jdbcTemplate.update("""
                 insert into voucher_idempotency (ledger_id, actor_id, idempotency_key, request_hash, voucher_id)

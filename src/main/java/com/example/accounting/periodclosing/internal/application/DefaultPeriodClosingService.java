@@ -102,7 +102,7 @@ public class DefaultPeriodClosingService implements PeriodClosingService, Period
     @Transactional
     public PeriodClosingResponses.Step generate(UUID actorId, UUID ledgerId, UUID periodId,
                                                 PeriodClosingStepType type) {
-        requireRole(actorId, ledgerId, WRITE_ROLES);
+        requireCommandRole(actorId, ledgerId, WRITE_ROLES);
         PeriodClosingRepository.PeriodRecord period = period(ledgerId, periodId);
         requireRestoreReviewed(ledgerId, periodId);
         if (!"OPEN".equals(period.status())) {
@@ -125,7 +125,7 @@ public class DefaultPeriodClosingService implements PeriodClosingService, Period
     @Transactional
     public PeriodClosingResponses.Step resetStep(UUID actorId, UUID ledgerId, UUID periodId,
                                                  PeriodClosingStepType type, String reason) {
-        requireRole(actorId, ledgerId, WRITE_ROLES);
+        requireCommandRole(actorId, ledgerId, WRITE_ROLES);
         PeriodClosingRepository.PeriodRecord period = period(ledgerId, periodId);
         requireRestoreReviewed(ledgerId, periodId);
         if (!"OPEN".equals(period.status())) {
@@ -176,7 +176,7 @@ public class DefaultPeriodClosingService implements PeriodClosingService, Period
     @Transactional
     public PeriodClosingResponses.Settings updateSettings(UUID actorId, UUID ledgerId,
                                                           PeriodClosingRequests.SettingsPatch request) {
-        requireRole(actorId, ledgerId, WRITE_ROLES);
+        requireCommandRole(actorId, ledgerId, WRITE_ROLES);
         validateConfiguredAccount(ledgerId, request.profitAccountId(), "本年利润", Set.of("EQUITY"));
         validateConfiguredAccount(ledgerId, request.retainedEarningsAccountId(), "未分配利润", Set.of("EQUITY"));
         closing.upsertSetting(ledgerId, request.profitAccountId(), request.retainedEarningsAccountId());
@@ -635,6 +635,12 @@ public class DefaultPeriodClosingService implements PeriodClosingService, Period
     }
 
     private List<PeriodClosingRepository.PeriodRecord> periods(UUID ledgerId) { return closing.periods(ledgerId); }
+
+    private void requireCommandRole(UUID actorId, UUID ledgerId, Set<LedgerRole> roles) {
+        requireRole(actorId, ledgerId, roles);
+        closing.lockLedger(ledgerId);
+        requireRole(actorId, ledgerId, roles);
+    }
 
     private void requireRole(UUID actorId, UUID ledgerId, Set<LedgerRole> roles) {
         if (!roles.contains(ledgerAccess.requireMembership(actorId, ledgerId))) {

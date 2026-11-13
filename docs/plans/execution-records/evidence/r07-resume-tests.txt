@@ -1,0 +1,14 @@
+R07 resume verification: 2026-11-13 Asia/Shanghai
+mvnw -q -DargLine="-Xmx384m -XX:MaxMetaspaceSize=192m" -Dtest=TransactionLockOrderIntegrationTest,RollingBalanceProjectionIntegrationTest#voucherCommandsWaitForLedgerBeforeTakingPeriodLocks test
+Exit code 0; 9 tests; 0 failures; 0 errors; 0 skipped.
+PostgreSQL 16.10; isolated test_* schema.
+
+-------------------------------------------------------------------------------
+Test set: com.example.accounting.reporting.RollingBalanceProjectionIntegrationTest
+-------------------------------------------------------------------------------
+Tests run: 1, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 34.13 s -- in com.example.accounting.reporting.RollingBalanceProjectionIntegrationTest
+
+-------------------------------------------------------------------------------
+Test set: com.example.accounting.reporting.TransactionLockOrderIntegrationTest
+-------------------------------------------------------------------------------
+Tests run: 8, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 4.046 s -- in com.example.accounting.reporting.TransactionLockOrderIntegrationTest

@@ -544,6 +544,7 @@ public class AccountExchangeService {
 
         // 1. Acquire ledger-level exclusive lock
         accounts.lockLedger(ledgerId);
+        requireWrite(actorId, ledgerId);
 
         // Re-read header inside the lock to handle concurrent submissions idempotently
         header = importHeader(ledgerId, importId);

@@ -166,8 +166,13 @@ class FixedAssetDepreciationDimensionsIntegrationTest {
 
     private LedgerResponses.Account account(UUID user, UUID ledger, String code, String name, String category,
                                             String normalBalance, List<LedgerRequests.DimensionRequirement> requirements) {
+        String standardKey = "NON_CURRENT_ASSET".equals(category) ? "ASSET.ACCUMULATED_DEPRECIATION"
+                : ledgers.listAccounts(user, ledger).stream()
+                        .filter(account -> account.category().equals(category))
+                        .map(LedgerResponses.Account::standardAccountKey).filter(java.util.Objects::nonNull)
+                        .findFirst().orElseThrow();
         return ledgers.createAccount(user, ledger, new LedgerRequests.AccountCreate(
-                code, name, category, normalBalance, null, false, null, false, null, requirements));
+                code, name, standardKey, category, normalBalance, null, false, null, false, null, requirements));
     }
 
     private void inactivate(UUID user, UUID ledger, LedgerResponses.Account account) {

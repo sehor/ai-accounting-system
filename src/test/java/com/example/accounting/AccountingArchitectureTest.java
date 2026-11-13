@@ -54,17 +54,27 @@ class AccountingArchitectureTest {
     }
 
     @Test
-    void voucherFactsHaveOneWriteBoundaryAndProjectionCannotBeNoop() throws IOException {
+    void voucherFactsHaveOwnedWriteBoundariesAndProjectionCannotBeNoop() throws IOException {
         Path root = Path.of("src/main/java");
         try (var files = Files.walk(root)) {
             List<Path> javaFiles = files.filter(path -> path.toString().endsWith(".java")).toList();
             for (Path file : javaFiles) {
                 String source = Files.readString(file).toLowerCase(java.util.Locale.ROOT);
+                String factSource = source;
+                if (file.getFileName().toString().equals("JdbcVoucherRenumberRepository.java")) {
+                    // Renumbering owns only these two metadata updates, never amounts, lines or status.
+                    factSource = factSource.replaceAll(
+                            "update\\s+voucher\\s+set\\s+voucher_number = \\?\\s+where ledger_id = \\? and id = \\?", "");
+                    factSource = factSource.replaceAll(
+                            "update\\s+voucher\\s+set\\s+voucher_number = \\?, updated_by = \\?, updated_at = now\\(\\),"
+                                    + "\\s+version = version \\+ 1, current_revision = current_revision \\+ 1"
+                                    + "\\s+where ledger_id = \\? and id = \\?", "");
+                }
                 boolean writesVoucherFacts = java.util.regex.Pattern.compile(
                         "(insert\\s+into\\s+voucher(_line)?\\s*\\(|"
                                 + "update\\s+voucher(_line)?\\s+set|"
                                 + "delete\\s+from\\s+voucher(_line)?\\s+where)",
-                        java.util.regex.Pattern.DOTALL).matcher(source).find();
+                        java.util.regex.Pattern.DOTALL).matcher(factSource).find();
                 if (writesVoucherFacts) {
                     assertThat(file.getFileName().toString())
                             .as("voucher facts must only be written by the voucher repository")
