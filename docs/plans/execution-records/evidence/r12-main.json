@@ -1,0 +1,10 @@
+{
+  "time": "2026-11-13T16:04:19.715738",
+  "ledgerId": "5ae0f707-1e73-46cb-bd49-7eba0e7438c8",
+  "periodCountBefore": 18,
+  "periodCountAfter": 19,
+  "idempotent": true,
+  "ordinaryAndAuxiliaryCarryover": true,
+  "mainCompiled": true,
+  "newJavaService": false
+}
