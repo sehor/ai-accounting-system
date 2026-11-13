@@ -1,0 +1,20 @@
+R07 main verification: 2026-11-13 Asia/Shanghai
+Merge: 341816edd46c43420e3fb833cd8e75dd9dfe62e1; accepted fix: 0dcd98a132594e449e44e3c2d85287afb570ae54
+mvnw -q -DargLine="-Xmx384m -XX:MaxMetaspaceSize=192m" -Dtest=TransactionLockOrderIntegrationTest,RollingBalanceProjectionIntegrationTest#voucherCommandsWaitForLedgerBeforeTakingPeriodLocks,VoucherRenumberHttpInvariantTest test
+VERIFY_RUNNING_BACKEND=true; backend 18080; ai-accounting-test. Spring tests use test_* schema.
+Exit code 0; 10 tests; 0 failures; 0 errors; 0 skipped.
+
+-------------------------------------------------------------------------------
+Test set: com.example.accounting.reporting.RollingBalanceProjectionIntegrationTest
+-------------------------------------------------------------------------------
+Tests run: 1, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 25.42 s -- in com.example.accounting.reporting.RollingBalanceProjectionIntegrationTest
+
+-------------------------------------------------------------------------------
+Test set: com.example.accounting.reporting.TransactionLockOrderIntegrationTest
+-------------------------------------------------------------------------------
+Tests run: 8, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 3.608 s -- in com.example.accounting.reporting.TransactionLockOrderIntegrationTest
+
+-------------------------------------------------------------------------------
+Test set: com.example.accounting.voucher.internal.application.VoucherRenumberHttpInvariantTest
+-------------------------------------------------------------------------------
+Tests run: 1, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 2.272 s -- in com.example.accounting.voucher.internal.application.VoucherRenumberHttpInvariantTest
