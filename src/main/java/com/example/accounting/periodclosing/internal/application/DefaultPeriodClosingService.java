@@ -247,32 +247,17 @@ public class DefaultPeriodClosingService implements PeriodClosingService, Period
         UUID profitAccount = effectiveProfitAccount(actorId, ledgerId);
         List<PeriodClosingRepository.AccountAmount> amounts = transferAmounts(ledgerId, period.id(), revenue);
         List<PeriodClosingRepository.AccountAmount> nonZero = amounts.stream()
-                .filter(a -> a.debit().subtract(a.credit()).signum() != 0).toList();
+                .filter(this::nonZero).toList();
         if (nonZero.isEmpty()) {
             return completeEmptyTransfer(actorId, ledgerId, period, record);
         }
         requireConfigured(profitAccount, "PERIOD_CLOSING_ACCOUNT_CONFIG_MISSING", "请先配置本年利润科目");
-        if (nonZero.stream().anyMatch(amount -> closing.hasRequiredDimensions(ledgerId, amount.accountId())
-                || closing.hasRequiredDimensions(ledgerId, profitAccount))) {
-            return blocked(ledgerId, period.id(), record, "PERIOD_CLOSING_AUXILIARY_DETAIL_MISSING",
-                    "结转科目要求辅助核算，但结转规则无法提供明细");
-        }
-        String fingerprint = fingerprint(nonZero, profitAccount, revenue);
-        if (record.status() == PeriodClosingStepStatus.GENERATED && fingerprint.equals(record.fingerprint())) {
-            return step(record);
-        }
-        List<VoucherRequests.Line> lines = new ArrayList<>();
-        BigDecimal total = BigDecimal.ZERO;
-        for (PeriodClosingRepository.AccountAmount amount : nonZero) {
-            BigDecimal net = amount.debit().subtract(amount.credit());
-            BigDecimal value = net.abs();
-            total = total.add(value);
-            String accountSide = revenue ? (net.signum() < 0 ? "DEBIT" : "CREDIT")
-                    : (net.signum() > 0 ? "CREDIT" : "DEBIT");
-            String profitSide = "DEBIT".equals(accountSide) ? "CREDIT" : "DEBIT";
-            lines.add(line(ledgerId, amount.accountId(), accountSide, value, "结转" + (revenue ? "收入" : "费用")));
-            lines.add(line(ledgerId, profitAccount, profitSide, value, "结转" + (revenue ? "收入" : "费用")));
-        }
+        String issue = transferIssue(ledgerId, nonZero, profitAccount);
+        if (issue != null) return blocked(ledgerId, period.id(), record, "PERIOD_CLOSING_TRANSFER_UNSUPPORTED", issue);
+        String fingerprint = fingerprint(ledgerId, nonZero, profitAccount, revenue);
+        if (record.status() == PeriodClosingStepStatus.GENERATED && fingerprint.equals(record.fingerprint())) return step(record);
+        List<VoucherRequests.Line> lines = transferLines(ledgerId, nonZero, profitAccount, "结转" + (revenue ? "收入" : "费用"));
+        BigDecimal total = nonZero.stream().map(a -> a.debit().subtract(a.credit()).abs()).reduce(BigDecimal.ZERO, BigDecimal::add);
         VoucherResponses.Voucher voucher = generatedVoucher(actorId, ledgerId, period, record, lines,
                 revenue ? "结转本期收入" : "结转本期费用");
         closing.updateStep(ledgerId, period.id(), record.type(), PeriodClosingStepStatus.GENERATED,
@@ -287,19 +272,15 @@ public class DefaultPeriodClosingService implements PeriodClosingService, Period
         UUID retainedAccount = effectiveRetainedEarningsAccount(actorId, ledgerId);
         requireConfigured(profitAccount, "PERIOD_CLOSING_ACCOUNT_CONFIG_MISSING", "请先配置本年利润科目");
         requireConfigured(retainedAccount, "PERIOD_CLOSING_ACCOUNT_CONFIG_MISSING", "请先配置未分配利润科目");
-        PeriodClosingRepository.AccountAmount amount = closing.amountThrough(ledgerId, period.code(), profitAccount, record.voucherId())
-                .orElseThrow(() -> problem(422, "PERIOD_CLOSING_ACCOUNT_CONFIG_MISSING", "结账科目不存在", "本年利润科目不存在"));
-        BigDecimal net = amount.debit().subtract(amount.credit());
-        if (net.signum() == 0) {
-            return completeEmptyTransfer(actorId, ledgerId, period, record);
-        }
-        String fp = fingerprint(List.of(amount), retainedAccount, false);
+        List<PeriodClosingRepository.AccountAmount> amounts = closing.detailedAmountsThrough(ledgerId, period.code(), profitAccount, record.voucherId())
+                .stream().filter(this::nonZero).toList();
+        if (amounts.isEmpty()) return completeEmptyTransfer(actorId, ledgerId, period, record);
+        String issue = transferIssue(ledgerId, amounts, retainedAccount);
+        if (issue != null) return blocked(ledgerId, period.id(), record, "PERIOD_CLOSING_TRANSFER_UNSUPPORTED", issue);
+        String fp = fingerprint(ledgerId, amounts, retainedAccount, false);
         if (record.status() == PeriodClosingStepStatus.GENERATED && fp.equals(record.fingerprint())) return step(record);
-        BigDecimal value = net.abs();
-        String profitSide = net.signum() > 0 ? "CREDIT" : "DEBIT";
-        String retainedSide = "DEBIT".equals(profitSide) ? "CREDIT" : "DEBIT";
-        List<VoucherRequests.Line> lines = List.of(line(ledgerId, profitAccount, profitSide, value, "结转本年利润"),
-                line(ledgerId, retainedAccount, retainedSide, value, "结转本年利润"));
+        BigDecimal value = amounts.stream().map(a -> a.debit().subtract(a.credit()).abs()).reduce(BigDecimal.ZERO, BigDecimal::add);
+        List<VoucherRequests.Line> lines = transferLines(ledgerId, amounts, retainedAccount, "结转本年利润");
         VoucherResponses.Voucher voucher = generatedVoucher(actorId, ledgerId, period, record, lines, "结转本年利润");
         closing.updateStep(ledgerId, period.id(), record.type(), PeriodClosingStepStatus.GENERATED,
                 value, fp, voucher.id(), null, null);
@@ -341,8 +322,44 @@ public class DefaultPeriodClosingService implements PeriodClosingService, Period
                 "PERIOD_CLOSING", record.id());
     }
 
-    private VoucherRequests.Line line(UUID ledgerId, UUID accountId, String side, BigDecimal amount, String summary) {
-        return new VoucherRequests.Line(accountId, side, closing.baseCurrency(ledgerId), amount, BigDecimal.ONE, summary);
+    private boolean nonZero(PeriodClosingRepository.AccountAmount amount) {
+        return amount.debit().compareTo(amount.credit()) != 0 || amount.originalDebit().compareTo(amount.originalCredit()) != 0;
+    }
+
+    private String transferIssue(UUID ledgerId, List<PeriodClosingRepository.AccountAmount> amounts, UUID target) {
+        var rules = closing.targetDimensions(ledgerId, target);
+        String base = closing.baseCurrency(ledgerId);
+        for (var amount : amounts) {
+            if (amount.accountId().equals(target)) return "结转目标科目不能与来源科目相同：" + amount.code();
+            if (amount.currency() != null && !base.equals(amount.currency())) return "科目 " + amount.code() + " 涉及外币 " + amount.currency() + "，原币及汇率规则尚未配置，不能结转";
+            if (amount.debit().subtract(amount.credit()).compareTo(amount.originalDebit().subtract(amount.originalCredit())) != 0)
+                return "科目 " + amount.code() + " 本位币原币余额不一致，请先核对汇率";
+            for (var rule : rules) {
+                if (rule.required() && amount.dimensions().stream().noneMatch(d -> d.dimensionTypeId().equals(rule.typeId())))
+                    return "来源科目 " + amount.code() + " 的辅助组合缺少目标科目 " + target + " 必填维度 " + rule.typeId();
+            }
+        }
+        return null;
+    }
+
+    private List<VoucherRequests.Line> transferLines(UUID ledgerId, List<PeriodClosingRepository.AccountAmount> amounts,
+                                                     UUID target, String summary) {
+        var rules = closing.targetDimensions(ledgerId,target);
+        List<VoucherRequests.Line> lines = new ArrayList<>();
+        var targetNets = new java.util.LinkedHashMap<List<VoucherRequests.Dimension>,BigDecimal>();
+        String currency = closing.baseCurrency(ledgerId);
+        for (var amount : amounts) {
+            BigDecimal net = amount.debit().subtract(amount.credit());
+            lines.add(new VoucherRequests.Line(amount.accountId(), net.signum()>0 ? "CREDIT" : "DEBIT", currency,
+                    net.abs(), BigDecimal.ONE, summary, null, null, null, amount.dimensions()));
+            var projected = amount.dimensions().stream().filter(d -> rules.stream().anyMatch(r -> r.typeId().equals(d.dimensionTypeId()))).toList();
+            targetNets.merge(projected, net, BigDecimal::add);
+        }
+        targetNets.forEach((dimensions,net) -> {
+            if (net.signum()!=0) lines.add(new VoucherRequests.Line(target, net.signum()>0 ? "DEBIT" : "CREDIT", currency,
+                    net.abs(), BigDecimal.ONE, summary, null, null, null, dimensions));
+        });
+        return lines;
     }
 
     private PeriodClosingResponses.Step blocked(UUID ledgerId, UUID periodId,
@@ -390,21 +407,21 @@ public class DefaultPeriodClosingService implements PeriodClosingService, Period
             boolean revenue = type == PeriodClosingStepType.REVENUE_TRANSFER;
             UUID profit = effectiveProfitAccount(actorId, ledgerId);
             List<PeriodClosingRepository.AccountAmount> amounts = transferAmounts(ledgerId, period.id(), revenue)
-                    .stream().filter(a -> a.debit().subtract(a.credit()).signum() != 0).toList();
-            return fingerprint(amounts, profit, revenue);
+                    .stream().filter(this::nonZero).toList();
+            return fingerprint(ledgerId, amounts, profit, revenue);
         }
         UUID profit = effectiveProfitAccount(actorId, ledgerId);
         UUID retained = effectiveRetainedEarningsAccount(actorId, ledgerId);
         if (profit == null) return digest("YEAR_END:" + period.code() + ":missing");
         UUID excludedVoucher = closing.step(ledgerId, period.id(), PeriodClosingStepType.YEAR_END_PROFIT_TRANSFER)
                 .map(PeriodClosingRepository.StepRecord::voucherId).orElse(null);
-        PeriodClosingRepository.AccountAmount amount = closing.amountThrough(ledgerId, period.code(), profit, excludedVoucher).orElse(null);
-        return amount == null ? digest("YEAR_END:" + period.code() + ":none")
-                : fingerprint(List.of(amount), retained, false);
+        List<PeriodClosingRepository.AccountAmount> amounts = closing.detailedAmountsThrough(ledgerId, period.code(), profit, excludedVoucher)
+                .stream().filter(this::nonZero).toList();
+        return fingerprint(ledgerId, amounts, retained, false);
     }
 
-    private String fingerprint(List<PeriodClosingRepository.AccountAmount> amounts, UUID accountId, boolean revenue) {
-        return digest(revenue + ":" + accountId + ":" + amounts);
+    private String fingerprint(UUID ledgerId, List<PeriodClosingRepository.AccountAmount> amounts, UUID accountId, boolean revenue) {
+        return digest(revenue + ":" + accountId + ":" + amounts + ":" + (accountId == null ? List.of() : closing.targetDimensions(ledgerId, accountId)));
     }
 
     private PeriodClosingRepository.StepRecord currentStep(
@@ -440,6 +457,16 @@ public class DefaultPeriodClosingService implements PeriodClosingService, Period
                             String.join("；", preview.blockers()));
                 }
             } else {
+                UUID target = record.type() == PeriodClosingStepType.YEAR_END_PROFIT_TRANSFER
+                        ? effectiveRetainedEarningsAccount(actorId, ledgerId) : effectiveProfitAccount(actorId, ledgerId);
+                if (target == null) return transientState(record, PeriodClosingStepStatus.BLOCKED, record.amount(),
+                        record.fingerprint(), "PERIOD_CLOSING_ACCOUNT_CONFIG_MISSING", "请先配置结账目标科目");
+                var inputs = record.type() == PeriodClosingStepType.YEAR_END_PROFIT_TRANSFER
+                        ? closing.detailedAmountsThrough(ledgerId, period.code(), effectiveProfitAccount(actorId, ledgerId), record.voucherId())
+                        : transferAmounts(ledgerId, period.id(), record.type() == PeriodClosingStepType.REVENUE_TRANSFER);
+                String issue = transferIssue(ledgerId, inputs.stream().filter(this::nonZero).toList(), target);
+                if (issue != null) return transientState(record, PeriodClosingStepStatus.BLOCKED, record.amount(),
+                        record.fingerprint(), "PERIOD_CLOSING_TRANSFER_UNSUPPORTED", issue);
                 String currentFingerprint = fingerprint(actorId, ledgerId, period, record.type());
                 if (record.fingerprint() != null && currentFingerprint != null
                         && !record.fingerprint().equals(currentFingerprint)) {
@@ -487,12 +514,9 @@ public class DefaultPeriodClosingService implements PeriodClosingService, Period
             return transientState(record, PeriodClosingStepStatus.BLOCKED, BigDecimal.ZERO,
                     currentFingerprint, "PERIOD_CLOSING_ACCOUNT_CONFIG_MISSING", "请先配置本年利润科目");
         }
-        if (nonZero.stream().anyMatch(amount -> closing.hasRequiredDimensions(ledgerId, amount.accountId()))
-                || closing.hasRequiredDimensions(ledgerId, profitAccount)) {
-            return transientState(record, PeriodClosingStepStatus.BLOCKED, BigDecimal.ZERO,
-                    currentFingerprint, "PERIOD_CLOSING_AUXILIARY_DETAIL_MISSING",
-                    "结转科目要求辅助核算，但结转规则无法提供明细");
-        }
+        String issue = transferIssue(ledgerId, nonZero, profitAccount);
+        if (issue != null) return transientState(record, PeriodClosingStepStatus.BLOCKED, BigDecimal.ZERO,
+                currentFingerprint, "PERIOD_CLOSING_TRANSFER_UNSUPPORTED", issue);
         return transientState(record, PeriodClosingStepStatus.PENDING, BigDecimal.ZERO,
                 currentFingerprint, null, null);
     }
@@ -508,8 +532,11 @@ public class DefaultPeriodClosingService implements PeriodClosingService, Period
                     currentFingerprint, "PERIOD_CLOSING_ACCOUNT_CONFIG_MISSING",
                     "请先配置本年利润和未分配利润科目");
         }
-        BigDecimal target = closing.amountThrough(ledgerId, period.code(), profitAccount, record.voucherId())
-                .map(amount -> amount.debit().subtract(amount.credit()).abs()).orElse(BigDecimal.ZERO);
+        var amounts = closing.detailedAmountsThrough(ledgerId, period.code(), profitAccount, record.voucherId()).stream().filter(this::nonZero).toList();
+        String issue = transferIssue(ledgerId, amounts, retainedAccount);
+        if (issue != null) return transientState(record, PeriodClosingStepStatus.BLOCKED, BigDecimal.ZERO,
+                currentFingerprint, "PERIOD_CLOSING_TRANSFER_UNSUPPORTED", issue);
+        BigDecimal target = amounts.stream().map(a -> a.debit().subtract(a.credit()).abs()).reduce(BigDecimal.ZERO,BigDecimal::add);
         return transientState(record, target.signum() == 0 ? PeriodClosingStepStatus.NOT_REQUIRED
                         : PeriodClosingStepStatus.PENDING,
                 target, currentFingerprint, null, null);

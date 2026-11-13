@@ -29,7 +29,8 @@ public interface PeriodClosingRepository {
     List<PeriodRecord> periods(UUID ledgerId);
     List<AccountAmount> amounts(UUID ledgerId, UUID periodId, String category);
     List<AccountAmount> netAmounts(UUID ledgerId, UUID periodId, String category);
-    Optional<AccountAmount> amountThrough(UUID ledgerId, String periodCode, UUID accountId, UUID excludedVoucherId);
+    List<AccountAmount> detailedAmountsThrough(UUID ledgerId, String periodCode, UUID accountId, UUID excludedVoucherId);
+    List<TargetDimension> targetDimensions(UUID ledgerId, UUID accountId);
     Optional<AccountInfo> account(UUID ledgerId, UUID accountId);
     Optional<AccountInfo> accountByCode(UUID ledgerId, String code);
     boolean hasRequiredDimensions(UUID ledgerId, UUID accountId);
@@ -48,7 +49,14 @@ public interface PeriodClosingRepository {
     record AccountInfo(UUID id, UUID ledgerId, String code, String name, String category,
                        String status, UUID parentId, boolean leaf) { }
     record AccountAmount(UUID accountId, String code, String name, String category,
-                        BigDecimal debit, BigDecimal credit) { }
+                        BigDecimal debit, BigDecimal credit, String currency,
+                        BigDecimal originalDebit, BigDecimal originalCredit,
+                        List<com.example.accounting.voucher.VoucherRequests.Dimension> dimensions) {
+        public AccountAmount(UUID accountId, String code, String name, String category, BigDecimal debit, BigDecimal credit) {
+            this(accountId, code, name, category, debit, credit, null, debit, credit, List.of());
+        }
+    }
+    record TargetDimension(UUID typeId, boolean required) {}
     record TrialBalanceAmounts(BigDecimal openingDebit, BigDecimal openingCredit,
                                BigDecimal periodDebit, BigDecimal periodCredit) { }
 }
