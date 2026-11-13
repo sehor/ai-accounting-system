@@ -142,14 +142,14 @@ OpenJDK 64-Bit Server VM warning: Sharing is only supported for boot loader clas
 2026-11-13T14:34:04.902+08:00  WARN 28052 --- [accounting] [           main] o.s.core.events.SpringDocAppInitializer  : SpringDoc /v1/openapi.json endpoint is enabled by default. To disable it in production, set the property 'springdoc.api-docs.enabled=false'
 [ERROR] Tests run: 4, Failures: 2, Errors: 0, Skipped: 0, Time elapsed: 14.32 s <<< FAILURE! -- in com.example.accounting.reporting.CashFlowStatutoryReportTest
 [ERROR] com.example.accounting.reporting.CashFlowStatutoryReportTest.cashFlowStatementReturnsTwentyTwoRowsTwoColumnsAndPassingChecks -- Time elapsed: 0.590 s <<< FAILURE!
-org.opentest4j.AssertionFailedError: 
+org.opentest4j.AssertionFailedError:
 
 expected: "CASH_FLOW"
  but was: null
 	at com.example.accounting.reporting.CashFlowStatutoryReportTest.cashFlowStatementReturnsTwentyTwoRowsTwoColumnsAndPassingChecks(CashFlowStatutoryReportTest.java:82)
 
 [ERROR] com.example.accounting.reporting.CashFlowStatutoryReportTest.historicalUnclassifiedCashLinesYieldIncompleteQualityWithSamples -- Time elapsed: 0.131 s <<< FAILURE!
-org.opentest4j.AssertionFailedError: 
+org.opentest4j.AssertionFailedError:
 
 expected: "INCOMPLETE"
  but was: "ESTIMATED"
@@ -223,14 +223,14 @@ expected: "INCOMPLETE"
 2026-11-13T14:34:12.753+08:00  INFO 28052 --- [accounting] [ool-14-thread-1] c.e.a.v.i.a.DefaultVoucherService        : Voucher deleted: ledgerId=7ca259b1-9232-4d6e-9553-d4b9222279fd, voucherId=bd8d3e81-4ca8-4a3d-9cb1-6a2e260138af, actorId=6838a349-cd4d-4d78-af16-127297ec33dd
 [ERROR] Tests run: 13, Failures: 2, Errors: 0, Skipped: 0, Time elapsed: 7.048 s <<< FAILURE! -- in com.example.accounting.reporting.QuerySnapshotIntegrationTest
 [ERROR] com.example.accounting.reporting.QuerySnapshotIntegrationTest.httpResponsePairsOldSnapshotWithOldWatermarkAndThenSeesNewVersion -- Time elapsed: 0.435 s <<< FAILURE!
-org.opentest4j.AssertionFailedError: 
+org.opentest4j.AssertionFailedError:
 
 expected: 100
  but was: 0
 	at com.example.accounting.reporting.QuerySnapshotIntegrationTest.httpResponsePairsOldSnapshotWithOldWatermarkAndThenSeesNewVersion(QuerySnapshotIntegrationTest.java:293)
 
 [ERROR] com.example.accounting.reporting.QuerySnapshotIntegrationTest.httpMonthlyQueryRetainsFallbackHeaderWhenLastPeriodUsesProjection -- Time elapsed: 0.325 s <<< FAILURE!
-org.opentest4j.AssertionFailedError: 
+org.opentest4j.AssertionFailedError:
 
 expected: 200
  but was: 404
@@ -248,28 +248,28 @@ expected: 200
 2026-11-13T14:34:17.494+08:00  WARN 28052 --- [accounting] [           main] org.apache.poi.POIDocument               : SummaryInformation property set came back as null
 2026-11-13T14:34:18.049+08:00  INFO 28052 --- [accounting] [ool-22-thread-1] c.e.a.v.i.a.DefaultVoucherService        : Voucher deleted: ledgerId=ff01672f-bea2-4ea8-ae5e-a3837d2f3246, voucherId=4d4efde6-d443-43a9-a3b5-697ad7e33665, actorId=c7191752-95e3-4bfb-a974-5c959d8dcc76
 2026-11-13T14:34:19.814+08:00  INFO 28052 --- [accounting] [ool-37-thread-1] c.e.a.v.i.a.DefaultVoucherService        : Voucher deleted: ledgerId=84b60952-c307-4cf5-90a4-1a507bbd5ecf, voucherId=b86f36d9-2017-4a52-8648-cc5bc3ec10fa, actorId=705e71eb-79a6-40f9-8dea-faa9b479cc1a
-[ERROR] Failures: 
-[ERROR]   CashFlowStatutoryReportTest.cashFlowStatementReturnsTwentyTwoRowsTwoColumnsAndPassingChecks:82 
+[ERROR] Failures:
+[ERROR]   CashFlowStatutoryReportTest.cashFlowStatementReturnsTwentyTwoRowsTwoColumnsAndPassingChecks:82
 expected: "CASH_FLOW"
  but was: null
-[ERROR]   CashFlowStatutoryReportTest.historicalUnclassifiedCashLinesYieldIncompleteQualityWithSamples:135 
+[ERROR]   CashFlowStatutoryReportTest.historicalUnclassifiedCashLinesYieldIncompleteQualityWithSamples:135
 expected: "INCOMPLETE"
  but was: "ESTIMATED"
-[ERROR]   QuerySnapshotIntegrationTest.httpMonthlyQueryRetainsFallbackHeaderWhenLastPeriodUsesProjection:218 
+[ERROR]   QuerySnapshotIntegrationTest.httpMonthlyQueryRetainsFallbackHeaderWhenLastPeriodUsesProjection:218
 expected: 200
  but was: 404
-[ERROR]   QuerySnapshotIntegrationTest.httpResponsePairsOldSnapshotWithOldWatermarkAndThenSeesNewVersion:293 
+[ERROR]   QuerySnapshotIntegrationTest.httpResponsePairsOldSnapshotWithOldWatermarkAndThenSeesNewVersion:293
 expected: 100
  but was: 0
 [ERROR] Tests run: 46, Failures: 4, Errors: 0, Skipped: 0
 [ERROR] Failed to execute goal org.apache.maven.plugins:maven-surefire-plugin:3.5.6:test (default-test) on project accounting: There are test failures.
-[ERROR] 
+[ERROR]
 [ERROR] See E:\projects\ai-accouting-system\target\surefire-reports for the individual test results.
 [ERROR] See dump files (if any exist) [date].dump, [date]-jvmRun[N].dump and [date].dumpstream.
 [ERROR] -> [Help 1]
-[ERROR] 
+[ERROR]
 [ERROR] To see the full stack trace of the errors, re-run Maven with the -e switch.
 [ERROR] Re-run Maven using the -X switch to enable full debug logging.
-[ERROR] 
+[ERROR]
 [ERROR] For more information about the errors and possible solutions, please read the following articles:
 [ERROR] [Help 1] http://cwiki.apache.org/confluence/display/MAVEN/MojoFailureException

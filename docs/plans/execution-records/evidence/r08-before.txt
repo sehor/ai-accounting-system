@@ -135,7 +135,7 @@ WARNING: Dynamic loading of agents will be disallowed by default in a future rel
 2026-11-13T14:27:19.965+08:00  WARN 26100 --- [accounting] [           main] o.s.core.events.SpringDocAppInitializer  : SpringDoc /v1/openapi.json endpoint is enabled by default. To disable it in production, set the property 'springdoc.api-docs.enabled=false'
 [ERROR] Tests run: 3, Failures: 3, Errors: 0, Skipped: 0, Time elapsed: 28.95 s <<< FAILURE! -- in com.example.accounting.reporting.QuerySnapshotIntegrationTest
 [ERROR] com.example.accounting.reporting.QuerySnapshotIntegrationTest.workerCommitAfterBalancesCannotMixOldBalancesAndNewEntries -- Time elapsed: 0.896 s <<< FAILURE!
-org.opentest4j.AssertionFailedError: 
+org.opentest4j.AssertionFailedError:
 
 expected: 100
  but was: 150.00
@@ -143,7 +143,7 @@ expected: 100
 	at com.example.accounting.reporting.QuerySnapshotIntegrationTest.workerCommitAfterBalancesCannotMixOldBalancesAndNewEntries(QuerySnapshotIntegrationTest.java:58)
 
 [ERROR] com.example.accounting.reporting.QuerySnapshotIntegrationTest.outerReadCommittedTransactionDoesNotWeakenReportSnapshot -- Time elapsed: 0.271 s <<< FAILURE!
-org.opentest4j.AssertionFailedError: 
+org.opentest4j.AssertionFailedError:
 
 expected: 100
  but was: 150.00
@@ -155,32 +155,32 @@ expected: 100
 	at com.example.accounting.reporting.QuerySnapshotIntegrationTest.outerReadCommittedTransactionDoesNotWeakenReportSnapshot(QuerySnapshotIntegrationTest.java:69)
 
 [ERROR] com.example.accounting.reporting.QuerySnapshotIntegrationTest.voucherCommitAfterReadyCannotMixOldBalancesAndNewEntries -- Time elapsed: 0.192 s <<< FAILURE!
-org.opentest4j.AssertionFailedError: 
+org.opentest4j.AssertionFailedError:
 
 expected: 100
  but was: 150.00
 	at com.example.accounting.reporting.QuerySnapshotIntegrationTest.assertOldDimensionPage(QuerySnapshotIntegrationTest.java:79)
 	at com.example.accounting.reporting.QuerySnapshotIntegrationTest.voucherCommitAfterReadyCannotMixOldBalancesAndNewEntries(QuerySnapshotIntegrationTest.java:47)
 
-[ERROR] Failures: 
-[ERROR]   QuerySnapshotIntegrationTest.outerReadCommittedTransactionDoesNotWeakenReportSnapshot:69->lambda$outerReadCommittedTransactionDoesNotWeakenReportSnapshot$6:69->assertOldDimensionPage:77 
+[ERROR] Failures:
+[ERROR]   QuerySnapshotIntegrationTest.outerReadCommittedTransactionDoesNotWeakenReportSnapshot:69->lambda$outerReadCommittedTransactionDoesNotWeakenReportSnapshot$6:69->assertOldDimensionPage:77
 expected: 100
  but was: 150.00
-[ERROR]   QuerySnapshotIntegrationTest.voucherCommitAfterReadyCannotMixOldBalancesAndNewEntries:47->assertOldDimensionPage:79 
+[ERROR]   QuerySnapshotIntegrationTest.voucherCommitAfterReadyCannotMixOldBalancesAndNewEntries:47->assertOldDimensionPage:79
 expected: 100
  but was: 150.00
-[ERROR]   QuerySnapshotIntegrationTest.workerCommitAfterBalancesCannotMixOldBalancesAndNewEntries:58->assertOldDimensionPage:79 
+[ERROR]   QuerySnapshotIntegrationTest.workerCommitAfterBalancesCannotMixOldBalancesAndNewEntries:58->assertOldDimensionPage:79
 expected: 100
  but was: 150.00
 [ERROR] Tests run: 3, Failures: 3, Errors: 0, Skipped: 0
 [ERROR] Failed to execute goal org.apache.maven.plugins:maven-surefire-plugin:3.5.6:test (default-test) on project accounting: There are test failures.
-[ERROR] 
+[ERROR]
 [ERROR] See E:\projects\ai-accouting-system\target\surefire-reports for the individual test results.
 [ERROR] See dump files (if any exist) [date].dump, [date]-jvmRun[N].dump and [date].dumpstream.
 [ERROR] -> [Help 1]
-[ERROR] 
+[ERROR]
 [ERROR] To see the full stack trace of the errors, re-run Maven with the -e switch.
 [ERROR] Re-run Maven using the -X switch to enable full debug logging.
-[ERROR] 
+[ERROR]
 [ERROR] For more information about the errors and possible solutions, please read the following articles:
 [ERROR] [Help 1] http://cwiki.apache.org/confluence/display/MAVEN/MojoFailureException

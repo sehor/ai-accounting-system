@@ -204,14 +204,14 @@ OpenJDK 64-Bit Server VM warning: Sharing is only supported for boot loader clas
 2026-11-13T14:38:03.819+08:00  INFO 26524 --- [accounting] [ool-15-thread-1] c.e.a.v.i.a.DefaultVoucherService        : Voucher deleted: ledgerId=9d3ff849-0bbf-4194-bfff-b5c37f07f2ca, voucherId=8b43d457-f646-49d1-bd70-642c227c4035, actorId=99433362-7e3e-4396-9c8c-06bf9718237d
 [ERROR] Tests run: 14, Failures: 2, Errors: 0, Skipped: 0, Time elapsed: 8.948 s <<< FAILURE! -- in com.example.accounting.reporting.QuerySnapshotIntegrationTest
 [ERROR] com.example.accounting.reporting.QuerySnapshotIntegrationTest.httpResponsePairsOldSnapshotWithOldWatermarkAndThenSeesNewVersion -- Time elapsed: 0.606 s <<< FAILURE!
-org.opentest4j.AssertionFailedError: 
+org.opentest4j.AssertionFailedError:
 
 expected: 100
  but was: 0
 	at com.example.accounting.reporting.QuerySnapshotIntegrationTest.httpResponsePairsOldSnapshotWithOldWatermarkAndThenSeesNewVersion(QuerySnapshotIntegrationTest.java:316)
 
 [ERROR] com.example.accounting.reporting.QuerySnapshotIntegrationTest.httpMonthlyQueryRetainsFallbackHeaderWhenLastPeriodUsesProjection -- Time elapsed: 0.186 s <<< FAILURE!
-org.opentest4j.AssertionFailedError: 
+org.opentest4j.AssertionFailedError:
 
 expected: 100
  but was: 0
@@ -225,7 +225,7 @@ expected: 100
 2026-11-13T14:38:06.321+08:00  INFO 26524 --- [accounting] [           main] c.e.a.v.i.a.DefaultVoucherService        : Voucher deleted: ledgerId=722ef3f9-17e1-4bbb-8502-e636a3b08533, voucherId=f66ea88e-9797-458f-8e52-d3b75aa1fe12, actorId=ca0aa29c-1281-4497-9ed9-c44c122b30e0
 [ERROR] Tests run: 8, Failures: 1, Errors: 0, Skipped: 0, Time elapsed: 1.988 s <<< FAILURE! -- in com.example.accounting.reporting.RollingBalanceProjectionIntegrationTest
 [ERROR] com.example.accounting.reporting.RollingBalanceProjectionIntegrationTest.asynchronouslyRollsLeafAndParentBalancesAcrossFuturePeriods -- Time elapsed: 0.461 s <<< FAILURE!
-org.opentest4j.AssertionFailedError: 
+org.opentest4j.AssertionFailedError:
 
 expected: "SUCCEEDED"
  but was: "QUEUED"
@@ -243,25 +243,25 @@ expected: "SUCCEEDED"
 2026-11-13T14:38:10.322+08:00  WARN 26524 --- [accounting] [           main] org.apache.poi.POIDocument               : SummaryInformation property set came back as null
 2026-11-13T14:38:10.777+08:00  INFO 26524 --- [accounting] [ool-26-thread-1] c.e.a.v.i.a.DefaultVoucherService        : Voucher deleted: ledgerId=491fd0b6-7b3c-4a46-8c0f-893118632730, voucherId=15a5b31b-1fee-4ad3-8433-62a09731f743, actorId=90f0e0ca-5ba1-40fe-ae50-1767f63283b7
 2026-11-13T14:38:12.740+08:00  INFO 26524 --- [accounting] [ool-41-thread-1] c.e.a.v.i.a.DefaultVoucherService        : Voucher deleted: ledgerId=f540f35f-d20b-4f59-a45c-ed8b67010015, voucherId=14084397-2063-43c4-8149-8577ee8a8bf0, actorId=b48cf479-3d31-4316-99ad-6189d2c3b391
-[ERROR] Failures: 
-[ERROR]   QuerySnapshotIntegrationTest.httpMonthlyQueryRetainsFallbackHeaderWhenLastPeriodUsesProjection:243 
+[ERROR] Failures:
+[ERROR]   QuerySnapshotIntegrationTest.httpMonthlyQueryRetainsFallbackHeaderWhenLastPeriodUsesProjection:243
 expected: 100
  but was: 0
-[ERROR]   QuerySnapshotIntegrationTest.httpResponsePairsOldSnapshotWithOldWatermarkAndThenSeesNewVersion:316 
+[ERROR]   QuerySnapshotIntegrationTest.httpResponsePairsOldSnapshotWithOldWatermarkAndThenSeesNewVersion:316
 expected: 100
  but was: 0
-[ERROR]   RollingBalanceProjectionIntegrationTest.asynchronouslyRollsLeafAndParentBalancesAcrossFuturePeriods:188 
+[ERROR]   RollingBalanceProjectionIntegrationTest.asynchronouslyRollsLeafAndParentBalancesAcrossFuturePeriods:188
 expected: "SUCCEEDED"
  but was: "QUEUED"
 [ERROR] Tests run: 51, Failures: 3, Errors: 0, Skipped: 0
 [ERROR] Failed to execute goal org.apache.maven.plugins:maven-surefire-plugin:3.5.6:test (default-test) on project accounting: There are test failures.
-[ERROR] 
+[ERROR]
 [ERROR] See E:\projects\ai-accouting-system\target\surefire-reports for the individual test results.
 [ERROR] See dump files (if any exist) [date].dump, [date]-jvmRun[N].dump and [date].dumpstream.
 [ERROR] -> [Help 1]
-[ERROR] 
+[ERROR]
 [ERROR] To see the full stack trace of the errors, re-run Maven with the -e switch.
 [ERROR] Re-run Maven using the -X switch to enable full debug logging.
-[ERROR] 
+[ERROR]
 [ERROR] For more information about the errors and possible solutions, please read the following articles:
 [ERROR] [Help 1] http://cwiki.apache.org/confluence/display/MAVEN/MojoFailureException

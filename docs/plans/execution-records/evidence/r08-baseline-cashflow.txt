@@ -135,35 +135,35 @@ WARNING: If a serviceability tool is not in use, please run with -Djdk.instrumen
 WARNING: Dynamic loading of agents will be disallowed by default in a future release
 [ERROR] Tests run: 4, Failures: 2, Errors: 0, Skipped: 0, Time elapsed: 28.42 s <<< FAILURE! -- in com.example.accounting.reporting.CashFlowStatutoryReportTest
 [ERROR] com.example.accounting.reporting.CashFlowStatutoryReportTest.cashFlowStatementReturnsTwentyTwoRowsTwoColumnsAndPassingChecks -- Time elapsed: 3.499 s <<< FAILURE!
-org.opentest4j.AssertionFailedError: 
+org.opentest4j.AssertionFailedError:
 
 expected: "CASH_FLOW"
  but was: null
 	at com.example.accounting.reporting.CashFlowStatutoryReportTest.cashFlowStatementReturnsTwentyTwoRowsTwoColumnsAndPassingChecks(CashFlowStatutoryReportTest.java:82)
 
 [ERROR] com.example.accounting.reporting.CashFlowStatutoryReportTest.historicalUnclassifiedCashLinesYieldIncompleteQualityWithSamples -- Time elapsed: 0.603 s <<< FAILURE!
-org.opentest4j.AssertionFailedError: 
+org.opentest4j.AssertionFailedError:
 
 expected: "INCOMPLETE"
  but was: "ESTIMATED"
 	at com.example.accounting.reporting.CashFlowStatutoryReportTest.historicalUnclassifiedCashLinesYieldIncompleteQualityWithSamples(CashFlowStatutoryReportTest.java:135)
 
-[ERROR] Failures: 
-[ERROR]   CashFlowStatutoryReportTest.cashFlowStatementReturnsTwentyTwoRowsTwoColumnsAndPassingChecks:82 
+[ERROR] Failures:
+[ERROR]   CashFlowStatutoryReportTest.cashFlowStatementReturnsTwentyTwoRowsTwoColumnsAndPassingChecks:82
 expected: "CASH_FLOW"
  but was: null
-[ERROR]   CashFlowStatutoryReportTest.historicalUnclassifiedCashLinesYieldIncompleteQualityWithSamples:135 
+[ERROR]   CashFlowStatutoryReportTest.historicalUnclassifiedCashLinesYieldIncompleteQualityWithSamples:135
 expected: "INCOMPLETE"
  but was: "ESTIMATED"
 [ERROR] Tests run: 4, Failures: 2, Errors: 0, Skipped: 0
 [ERROR] Failed to execute goal org.apache.maven.plugins:maven-surefire-plugin:3.5.6:test (default-test) on project accounting: There are test failures.
-[ERROR] 
+[ERROR]
 [ERROR] See E:\projects\ai-accouting-system\target\surefire-reports for the individual test results.
 [ERROR] See dump files (if any exist) [date].dump, [date]-jvmRun[N].dump and [date].dumpstream.
 [ERROR] -> [Help 1]
-[ERROR] 
+[ERROR]
 [ERROR] To see the full stack trace of the errors, re-run Maven with the -e switch.
 [ERROR] Re-run Maven using the -X switch to enable full debug logging.
-[ERROR] 
+[ERROR]
 [ERROR] For more information about the errors and possible solutions, please read the following articles:
 [ERROR] [Help 1] http://cwiki.apache.org/confluence/display/MAVEN/MojoFailureException
