@@ -1,0 +1,8 @@
+R04 main verification / 2026-11-13T15:47:30.9711923+08:00
+HEAD: 7a0a109a0483c3553cbaabaa467b5b5f9309896c
+R04 ancestor: PASS
+Production/test/frontend/scripts identical to accepted branch: PASS
+Whitespace: PASS
+Existing 8080 main HTTP: draft CONFIRMED; source DOCUMENT; repeated confirmation returns same POSTED voucher; voucher count unchanged: PASS
+No new JVM or Spring test context launched after merge
+HTTP exact voucher count before/after repeat: 2/2; source DOCUMENT; draft CONFIRMED: PASS
