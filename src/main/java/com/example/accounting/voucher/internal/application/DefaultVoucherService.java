@@ -613,7 +613,8 @@ public class DefaultVoucherService implements VoucherService, GeneratedVoucherCo
         }
         balanceProjection.publishVoucher(new BalanceProjectionService.VoucherEvent(
                 ledgerId, before.periodId(), voucherId, state.version() + 1,
-                BalanceProjectionService.EventType.POST, balanceEntries(before.lines(), BigDecimal.ONE)));
+                BalanceProjectionService.EventType.POST, balanceEntries(before.lines(), BigDecimal.ONE),
+                balanceScope(ledgerId, before.lines())));
         audit(ledgerId, voucherId, "POST", actorId, null, before, snapshot(ledgerId, voucherId));
         return find(actorId, ledgerId, voucherId);
     }
@@ -655,7 +656,8 @@ public class DefaultVoucherService implements VoucherService, GeneratedVoucherCo
         if ("POSTED".equals(state.status())) {
             balanceProjection.publishVoucher(new BalanceProjectionService.VoucherEvent(
                     ledgerId, before.periodId(), voucherId, state.version() + 1,
-                    BalanceProjectionService.EventType.UPDATE, balanceEntries(before.lines(), BigDecimal.ONE.negate())));
+                    BalanceProjectionService.EventType.UPDATE, balanceEntries(before.lines(), BigDecimal.ONE.negate()),
+                    balanceScope(ledgerId, before.lines())));
         }
         vouchers.recordRevision(ledgerId, voucherId, vouchers.currentRevision(ledgerId, voucherId) + 1,
                 "DELETE", actorId, reason, beforeData, afterData);
@@ -752,15 +754,27 @@ public class DefaultVoucherService implements VoucherService, GeneratedVoucherCo
         if (before.periodId().equals(after.periodId())) {
             balanceProjection.publishVoucher(new BalanceProjectionService.VoucherEvent(
                     ledgerId, after.periodId(), voucherId, version, BalanceProjectionService.EventType.UPDATE,
-                    balanceDelta(before.lines(), after.lines())));
+                    balanceDelta(before.lines(), after.lines()),
+                    java.util.stream.Stream.concat(balanceScope(ledgerId, before.lines()).stream(),
+                            balanceScope(ledgerId, after.lines()).stream()).distinct().toList()));
             return;
         }
         balanceProjection.publishVoucher(new BalanceProjectionService.VoucherEvent(
                 ledgerId, before.periodId(), voucherId, version, BalanceProjectionService.EventType.UPDATE,
-                balanceEntries(before.lines(), BigDecimal.ONE.negate())));
+                balanceEntries(before.lines(), BigDecimal.ONE.negate()), balanceScope(ledgerId, before.lines())));
         balanceProjection.publishVoucher(new BalanceProjectionService.VoucherEvent(
                 ledgerId, after.periodId(), voucherId, version, BalanceProjectionService.EventType.UPDATE,
-                balanceEntries(after.lines(), BigDecimal.ONE)));
+                balanceEntries(after.lines(), BigDecimal.ONE), balanceScope(ledgerId, after.lines())));
+    }
+
+    private List<BalanceProjectionService.ScopeKey> balanceScope(UUID ledgerId, List<VoucherLineSnapshot> lines) {
+        return lines.stream().map(line -> {
+            UUID combinationId = dimensionCombinations.resolveHistorical(ledgerId,
+                    line.dimensions().stream().map(d -> new DimensionCombinationKey.Dimension(
+                            d.dimensionTypeId(), d.dimensionValueId())).toList()).orElseThrow(() ->
+                    new IllegalStateException("Cannot resolve projection scope combination")).id();
+            return new BalanceProjectionService.ScopeKey(line.accountId(), combinationId, line.currency());
+        }).distinct().toList();
     }
 
     private List<BalanceProjectionService.Entry> balanceDelta(List<VoucherLineSnapshot> before,

@@ -154,7 +154,7 @@ public class JdbcBalanceRebuildRepository implements BalanceRebuildRepository {
                 where ledger_id = ? and period_code >= ?
                 on conflict (ledger_id, period_id) do update set
                     last_enqueued_event_id = excluded.last_enqueued_event_id, last_applied_event_id = excluded.last_applied_event_id,
-                    projected_at = now(), status = 'READY', attempts = 0, last_error_code = null,
+                    projected_at = now(), status = 'READY', local_scope_ready = true, attempts = 0, last_error_code = null,
                     last_error_message = null, next_attempt_at = now(), updated_at = now()
                 """, watermark, watermark, job.ledgerId(), actualFrom);
         jdbc.update("""

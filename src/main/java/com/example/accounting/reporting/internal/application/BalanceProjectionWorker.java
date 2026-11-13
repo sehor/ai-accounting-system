@@ -23,6 +23,7 @@ public class BalanceProjectionWorker {
     private final boolean enabled;
     private final MeterRegistry metrics;
     private final int propagationPeriodBatchSize;
+    private final int propagationMaxBatches;
     private final int cleanupBatchSize;
     private final int cleanupMaxBatches;
     private final boolean legacyTailRebuildEnabled;
@@ -34,6 +35,7 @@ public class BalanceProjectionWorker {
     public BalanceProjectionWorker(BalanceProjectionRepository repository, BalanceRebuildRepository rebuilds,
                                    @Value("${accounting.balance.worker-enabled:false}") boolean enabled,
                                    @Value("${accounting.balance.propagation-period-batch-size:2}") int propagationPeriodBatchSize,
+                                   @Value("${accounting.balance.propagation-max-batches:8}") int propagationMaxBatches,
                                    @Value("${accounting.balance.cleanup-batch-size:1000}") int cleanupBatchSize,
                                    @Value("${accounting.balance.cleanup-max-batches:10}") int cleanupMaxBatches,
                                    @Value("${accounting.balance.legacy-tail-rebuild-enabled:false}") boolean legacyTailRebuildEnabled,
@@ -43,6 +45,7 @@ public class BalanceProjectionWorker {
         this.enabled = enabled;
         this.metrics = metrics;
         this.propagationPeriodBatchSize = Math.max(1, propagationPeriodBatchSize);
+        this.propagationMaxBatches = Math.max(1, Math.min(propagationMaxBatches, 32));
         this.cleanupBatchSize = Math.max(1, Math.min(cleanupBatchSize, 1000));
         this.cleanupMaxBatches = Math.max(1, cleanupMaxBatches);
         this.legacyTailRebuildEnabled = legacyTailRebuildEnabled;
@@ -71,9 +74,14 @@ public class BalanceProjectionWorker {
             return;
         }
         try {
-            Timer.Sample sample = Timer.start(metrics);
-            var result = repository.applyPendingBatchDetailed(propagationPeriodBatchSize, legacyTailRebuildEnabled);
-            if (result.processed()) {
+            // Each repository invocation commits and releases the ledger lock independently.
+            // Drain a bounded number of batches rather than sleeping between every two periods.
+            for (int batch = 0; batch < propagationMaxBatches; batch++) {
+                Timer.Sample sample = Timer.start(metrics);
+                var result = repository.applyPendingBatchDetailed(propagationPeriodBatchSize, legacyTailRebuildEnabled);
+                if (!result.processed()) {
+                    break;
+                }
                 sample.stop(metrics.timer("accounting.balance.propagation.duration", "outcome", "success"));
                 metrics.counter("accounting.balance.events.applied").increment();
                 metrics.counter("accounting.balance.processed-periods").increment(result.processedPeriods());

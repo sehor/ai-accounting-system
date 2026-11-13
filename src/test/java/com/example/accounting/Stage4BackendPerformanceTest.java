@@ -18,6 +18,7 @@ import com.example.accounting.ledger.LedgerAccessService;
 import com.example.accounting.ledger.LedgerRole;
 import com.example.accounting.reporting.internal.persistence.BalanceSnapshotRebuilder;
 import com.example.accounting.reporting.internal.persistence.JdbcBalanceProjectionRepository;
+import com.example.accounting.reporting.internal.persistence.LocalBalanceSnapshotRebuilder;
 import com.example.accounting.reporting.internal.port.BalanceProjectionRepository;
 import com.example.accounting.voucher.internal.persistence.JdbcVoucherRepository;
 import com.example.accounting.voucher.internal.port.VoucherRepository;
@@ -59,7 +60,8 @@ class Stage4BackendPerformanceTest {
     void cleanupClampsEveryTransactionToOneThousandEvents() {
         JdbcTemplate jdbc = mock(JdbcTemplate.class);
         BalanceSnapshotRebuilder snapshots = mock(BalanceSnapshotRebuilder.class);
-        JdbcBalanceProjectionRepository repository = new JdbcBalanceProjectionRepository(jdbc, snapshots);
+        JdbcBalanceProjectionRepository repository = new JdbcBalanceProjectionRepository(jdbc, snapshots,
+                mock(LocalBalanceSnapshotRebuilder.class));
         when(jdbc.update(anyString(), any(), anyInt())).thenReturn(1000);
 
         int removed = repository.cleanupAppliedEvents(OffsetDateTime.now(), 5000);

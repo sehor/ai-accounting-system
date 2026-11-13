@@ -19,25 +19,29 @@ public class JdbcBalanceProjectionRepository implements BalanceProjectionReposit
 
     private final JdbcTemplate jdbc;
     private final BalanceSnapshotRebuilder snapshots;
+    private final LocalBalanceSnapshotRebuilder localSnapshots;
     private final ThreadLocal<UUID> attemptedLedger = new ThreadLocal<>();
+    private final ThreadLocal<Boolean> recoveryNeeded = new ThreadLocal<>();
 
-    public JdbcBalanceProjectionRepository(JdbcTemplate jdbc, BalanceSnapshotRebuilder snapshots) {
+    public JdbcBalanceProjectionRepository(JdbcTemplate jdbc, BalanceSnapshotRebuilder snapshots,
+                                          LocalBalanceSnapshotRebuilder localSnapshots) {
         this.jdbc = jdbc;
         this.snapshots = snapshots;
+        this.localSnapshots = localSnapshots;
     }
 
     @Override
     public void appendVoucherEvent(BalanceProjectionService.VoucherEvent event) {
         requireOpenPeriod(event.ledgerId(), event.periodId());
         append(event.ledgerId(), event.periodId(), "VOUCHER", event.voucherId(), event.version(),
-                event.type().name(), event.entries());
+                event.type().name(), event.entries(), event.scope());
     }
 
     @Override
     public void appendOpeningBalanceEvent(BalanceProjectionService.OpeningBalanceEvent event) {
         requireOpenPeriod(event.ledgerId(), event.periodId());
         append(event.ledgerId(), event.periodId(), "OPENING_BALANCE", event.aggregateId(), event.version(),
-                "OPENING_CONFIRM", event.entries());
+                "OPENING_CONFIRM", event.entries(), null);
     }
 
     @Override
@@ -380,6 +384,7 @@ public class JdbcBalanceProjectionRepository implements BalanceProjectionReposit
             return new BalanceProjectionRepository.BatchResult(false, 0, 0);
         }
         attemptedLedger.set(ledgerId);
+        recoveryNeeded.set(false);
         UUID sourcePeriodId = jdbc.query("""
                 select p.id
                 from balance_projection_state s
@@ -417,8 +422,69 @@ public class JdbcBalanceProjectionRepository implements BalanceProjectionReposit
             attemptedLedger.remove();
             return new BalanceProjectionRepository.BatchResult(false, 0, 0);
         }
-        BalanceSnapshotRebuilder.RebuildResult rebuilt = snapshots.rebuildFromWithStats(
-                ledgerId, sourcePeriodId, throughPeriodId);
+        // Only explicit initialization may use the full rebuilder. A LEGACY event cannot
+        // supply deleted/replaced keys and must be recovered by an explicit rebuild job.
+        List<String> modes = jdbc.queryForList("""
+                with selected_states as materialized (
+                    select coalesce(s.last_applied_event_id,0) applied,
+                        coalesce(s.last_enqueued_event_id,0) enqueued, p.period_code
+                    from balance_projection_state s join accounting_period p
+                      on p.ledger_id = s.ledger_id and p.id = s.period_id
+                    where s.ledger_id = ? and p.period_code between
+                        (select period_code from accounting_period where ledger_id = ? and id = ?)
+                        and (select period_code from accounting_period where ledger_id = ? and id = ?)
+                ), event_range as (select min(applied) applied, max(enqueued) enqueued from selected_states)
+                select distinct case when e.scope_mode = 'LOCAL' and not exists (
+                    select 1 from balance_projection_event_scope k where k.event_id = e.id)
+                    then 'LEGACY' else e.scope_mode end from event_range r
+                join balance_projection_event e on e.ledger_id = ? and e.id > r.applied and e.id <= r.enqueued
+                join accounting_period source on source.ledger_id = e.ledger_id and source.id = e.period_id
+                where exists (select 1 from selected_states s
+                    where e.id > s.applied and e.id <= s.enqueued and source.period_code <= s.period_code)
+                """, String.class, ledgerId, ledgerId, sourcePeriodId, ledgerId, throughPeriodId, ledgerId);
+        boolean unsafeLegacyState = Boolean.TRUE.equals(jdbc.queryForObject("""
+                select exists (select 1 from balance_projection_state s
+                    where s.ledger_id = ? and not s.local_scope_ready
+                      and coalesce(s.last_applied_event_id,0) < coalesce(s.last_enqueued_event_id,0))
+                """, Boolean.class, ledgerId));
+        if (modes.contains("LEGACY") || modes.isEmpty() || unsafeLegacyState) {
+            recoveryNeeded.set(true);
+            throw new BalanceProjectionException("BALANCE_PROJECTION_RECOVERY_REQUIRED",
+                    "Legacy or missing event scope requires an explicit balance rebuild");
+        }
+        BalanceSnapshotRebuilder.RebuildResult rebuilt;
+        if (modes.contains("INITIALIZE")) {
+            rebuilt = snapshots.rebuildFromWithStats(ledgerId, sourcePeriodId, throughPeriodId);
+        } else {
+            List<PendingPeriod> periods = jdbc.query("""
+                    select p.id, coalesce(s.last_applied_event_id,0) applied,
+                        coalesce(s.last_enqueued_event_id,0) enqueued
+                    from accounting_period p join balance_projection_state s
+                      on s.ledger_id = p.ledger_id and s.period_id = p.id
+                    where p.ledger_id = ? and p.period_code between
+                        (select period_code from accounting_period where ledger_id = ? and id = ?)
+                        and (select period_code from accounting_period where ledger_id = ? and id = ?)
+                    order by p.period_code
+                    """, (rs, row) -> new PendingPeriod(rs.getObject("id", UUID.class), rs.getLong("applied"),
+                    rs.getLong("enqueued")), ledgerId, ledgerId, sourcePeriodId, ledgerId, throughPeriodId);
+            int rows = 0;
+            for (PendingPeriod period : periods) {
+                if (period.applied() < period.enqueued()) {
+                    try {
+                        rows += localSnapshots.rebuild(ledgerId, period.id(), period.applied(), period.enqueued());
+                    } catch (BalanceProjectionException exception) {
+                        recoveryNeeded.set(true);
+                        throw exception;
+                    }
+                    // The next period may use this anchor, in this same transaction only.
+                    jdbc.update("""
+                            update balance_projection_state set last_applied_event_id = ?, status = 'READY'
+                            where ledger_id = ? and period_id = ?
+                            """, period.enqueued(), ledgerId, period.id());
+                }
+            }
+            rebuilt = new BalanceSnapshotRebuilder.RebuildResult(sourcePeriodId, rows, 0);
+        }
         jdbc.update("""
                 insert into balance_projection_state (ledger_id, period_id, last_enqueued_event_id,
                     last_applied_event_id, projected_at, status)
@@ -431,10 +497,11 @@ public class JdbcBalanceProjectionRepository implements BalanceProjectionReposit
                     and (select period_code from accounting_period where ledger_id = ? and id = ?)
                 on conflict (ledger_id, period_id) do update set
                     last_applied_event_id = excluded.last_applied_event_id, projected_at = now(),
-                    status = 'READY', attempts = 0, last_error_code = null, last_error_message = null,
+                    status = 'READY', local_scope_ready = true, attempts = 0, last_error_code = null, last_error_message = null,
                     next_attempt_at = now(), updated_at = now()
                 """, ledgerId, ledgerId, rebuilt.sourcePeriodId(), ledgerId, throughPeriodId);
         attemptedLedger.remove();
+        recoveryNeeded.remove();
         int processedPeriods = jdbc.queryForObject("""
                 select count(*) from accounting_period p
                 where p.ledger_id = ? and p.period_code between
@@ -448,7 +515,9 @@ public class JdbcBalanceProjectionRepository implements BalanceProjectionReposit
     @Transactional
     public void recordFailure() {
         UUID ledgerId = attemptedLedger.get();
+        boolean recovery = Boolean.TRUE.equals(recoveryNeeded.get());
         attemptedLedger.remove();
+        recoveryNeeded.remove();
         if (ledgerId == null) {
             return;
         }
@@ -459,11 +528,12 @@ public class JdbcBalanceProjectionRepository implements BalanceProjectionReposit
                         when 0 then interval '1 second' when 1 then interval '5 seconds'
                         when 2 then interval '30 seconds' when 3 then interval '2 minutes'
                         else interval '10 minutes' end,
-                    last_error_code = 'BALANCE_PROJECTION_FAILED',
-                    last_error_message = 'Projection worker failed; retry is scheduled', updated_at = now()
+                    last_error_code = ?, last_error_message = ?, updated_at = now()
                 where s.ledger_id = ?
                   and coalesce(s.last_applied_event_id, 0) < coalesce(s.last_enqueued_event_id, 0)
-        """, ledgerId);
+        """, recovery ? "BALANCE_PROJECTION_RECOVERY_REQUIRED" : "BALANCE_PROJECTION_FAILED",
+                recovery ? "Projection scope/base unavailable; request an explicit balance rebuild"
+                        : "Projection worker failed; retry is scheduled", ledgerId);
     }
 
     @Override
@@ -480,6 +550,15 @@ public class JdbcBalanceProjectionRepository implements BalanceProjectionReposit
                           where s.ledger_id = e.ledger_id and s.period_id = e.period_id
                             and s.status = 'READY' and coalesce(s.last_applied_event_id, 0) >= e.id
                       )
+                      and not exists (
+                          select 1 from accounting_period source
+                          join accounting_period target on target.ledger_id = source.ledger_id
+                            and target.period_code >= source.period_code
+                          left join balance_projection_state pending
+                            on pending.ledger_id = target.ledger_id and pending.period_id = target.id
+                          where source.ledger_id = e.ledger_id and source.id = e.period_id
+                            and (pending.period_id is null or pending.status <> 'READY'
+                                 or coalesce(pending.last_applied_event_id, 0) < e.id))
                     order by e.created_at, e.id
                     for update skip locked
                     limit ?
@@ -499,6 +578,15 @@ public class JdbcBalanceProjectionRepository implements BalanceProjectionReposit
                     select 1 from balance_projection_state s
                     where s.ledger_id = e.ledger_id and s.period_id = e.period_id
                       and s.status = 'READY' and coalesce(s.last_applied_event_id, 0) >= e.id)
+                  and not exists (
+                      select 1 from accounting_period source
+                      join accounting_period target on target.ledger_id = source.ledger_id
+                        and target.period_code >= source.period_code
+                      left join balance_projection_state pending
+                        on pending.ledger_id = target.ledger_id and pending.period_id = target.id
+                      where source.ledger_id = e.ledger_id and source.id = e.period_id
+                        and (pending.period_id is null or pending.status <> 'READY'
+                             or coalesce(pending.last_applied_event_id, 0) < e.id))
                 """, rs -> rs.next() ? new BalanceProjectionRepository.CleanupMetrics(
                 rs.getLong("pending_events"), rs.getObject("oldest_created_at", OffsetDateTime.class))
                 : new BalanceProjectionRepository.CleanupMetrics(0, null), cutoff);
@@ -668,18 +756,29 @@ public class JdbcBalanceProjectionRepository implements BalanceProjectionReposit
 
     private Long append(UUID ledgerId, UUID periodId, String aggregateType, UUID aggregateId,
                         long aggregateVersion, String eventType,
-                        java.util.List<BalanceProjectionService.Entry> entries) {
+                        java.util.List<BalanceProjectionService.Entry> entries,
+                        java.util.List<BalanceProjectionService.ScopeKey> scope) {
         jdbc.queryForObject("select id from ledger where id = ? for no key update", UUID.class, ledgerId);
         Long eventId = jdbc.query("""
                 insert into balance_projection_event (
-                    ledger_id, period_id, aggregate_type, aggregate_id, aggregate_version, event_type)
-                values (?, ?, ?, ?, ?, ?)
+                    ledger_id, period_id, aggregate_type, aggregate_id, aggregate_version, event_type, scope_mode)
+                values (?, ?, ?, ?, ?, ?, ?)
                 on conflict (aggregate_type, aggregate_id, aggregate_version, event_type, period_id) do nothing
                 returning id
                 """, rs -> rs.next() ? rs.getLong("id") : null,
-                ledgerId, periodId, aggregateType, aggregateId, aggregateVersion, eventType);
+                ledgerId, periodId, aggregateType, aggregateId, aggregateVersion, eventType,
+                scope == null ? "INITIALIZE" : "LOCAL");
         if (eventId == null) {
             return null;
+        }
+        if (scope != null) {
+            for (BalanceProjectionService.ScopeKey key : scope.stream().distinct().toList()) {
+                jdbc.update("""
+                        insert into balance_projection_event_scope
+                            (event_id, ledger_id, account_id, dimension_combination_id, currency)
+                        values (?, ?, ?, ?, ?)
+                        """, eventId, ledgerId, key.accountId(), key.combinationId(), key.currency());
+            }
         }
         Map<UUID, BalanceProjectionService.Entry> aggregated = aggregate(entries);
         for (BalanceProjectionService.Entry entry : aggregated.values()) {
@@ -730,6 +829,9 @@ public class JdbcBalanceProjectionRepository implements BalanceProjectionReposit
 
     record ProjectionRow(String status, long enqueued, long applied,
                          OffsetDateTime enqueuedAt, OffsetDateTime projectedAt) {
+    }
+
+    private record PendingPeriod(UUID id, long applied, long enqueued) {
     }
 
 }

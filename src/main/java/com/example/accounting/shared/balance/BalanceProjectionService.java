@@ -29,7 +29,23 @@ public interface BalanceProjectionService {
     ProjectionStatus status(UUID ledgerId, String periodCode);
 
     record VoucherEvent(UUID ledgerId, UUID periodId, UUID voucherId, long version,
-                        EventType type, List<Entry> entries) {
+                        EventType type, List<Entry> entries, List<ScopeKey> scope) {
+        public VoucherEvent {
+            entries = List.copyOf(entries);
+            scope = List.copyOf(scope);
+            if (scope.isEmpty()) {
+                throw new IllegalArgumentException("Voucher projection scope must include old and new keys");
+            }
+        }
+    }
+
+    /** Immutable union of the pre-write and post-write keys, captured in the voucher transaction. */
+    record ScopeKey(UUID accountId, UUID combinationId, String currency) {
+        public ScopeKey {
+            java.util.Objects.requireNonNull(accountId);
+            java.util.Objects.requireNonNull(combinationId);
+            java.util.Objects.requireNonNull(currency);
+        }
     }
 
     record OpeningBalanceEvent(UUID ledgerId, UUID periodId, UUID aggregateId, long version,

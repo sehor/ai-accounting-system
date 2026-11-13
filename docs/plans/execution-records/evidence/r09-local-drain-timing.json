@@ -1,0 +1,81 @@
+{
+  "time": "2026-11-14T07:18:11.497886",
+  "ledgerId": "e69f4beb-3441-4f86-87dd-297278086d05",
+  "periodId": "02831c0a-259a-45b2-a982-b02a2bb37ed1",
+  "voucherId": "40a96817-493e-4e42-ad51-e5b6717151de",
+  "affectedLeafIds": [
+    "8a6cd902-d6cd-4ed7-8c44-2a362af51458",
+    "6b117793-9c29-4412-a344-886aabf20ad1"
+  ],
+  "unrelatedLeafIds": [
+    "092ad650-0cda-4829-aa5c-1d9a7d54d94e",
+    "1aeb3996-e573-4e33-822f-b9c899bd2149"
+  ],
+  "samplesMs": [
+    348.7,
+    438.04,
+    377.98,
+    337.58,
+    323.12
+  ],
+  "sampleCount": 5,
+  "observedWrites": 480,
+  "unrelatedLeafWrites": 0,
+  "sourcePeriod": "2026-01",
+  "earlierPeriodWrites": 0,
+  "timingBreakdown": [
+    {
+      "saveMs": 45.47,
+      "catchUpWaitMs": 303.23,
+      "workerBatches": 6.0,
+      "workerTransactionMs": 156.73
+    },
+    {
+      "saveMs": 28.03,
+      "catchUpWaitMs": 410.01,
+      "workerBatches": 6.0,
+      "workerTransactionMs": 133.78
+    },
+    {
+      "saveMs": 32.72,
+      "catchUpWaitMs": 345.26,
+      "workerBatches": 6.0,
+      "workerTransactionMs": 123.96
+    },
+    {
+      "saveMs": 24.39,
+      "catchUpWaitMs": 313.19,
+      "workerBatches": 6.0,
+      "workerTransactionMs": 122.17
+    },
+    {
+      "saveMs": 21.27,
+      "catchUpWaitMs": 301.85,
+      "workerBatches": 6.0,
+      "workerTransactionMs": 111.98
+    }
+  ],
+  "writeCounts": [
+    {
+      "table": "account_period_balance",
+      "operation": "DELETE",
+      "rows": 120
+    },
+    {
+      "table": "account_period_balance",
+      "operation": "INSERT",
+      "rows": 120
+    },
+    {
+      "table": "dimension_period_balance",
+      "operation": "DELETE",
+      "rows": 120
+    },
+    {
+      "table": "dimension_period_balance",
+      "operation": "INSERT",
+      "rows": 120
+    }
+  ],
+  "notes": "Instrumentation/poll overhead included; worker metrics are service-wide deltas on an otherwise idle fixture run. Small samples only; no CPU/SLA claim."
+}
