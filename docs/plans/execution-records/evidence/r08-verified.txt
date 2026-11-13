@@ -1,0 +1,231 @@
+Mockito is currently self-attaching to enable the inline-mock-maker. This will no longer work in future releases of the JDK. Please add Mockito as an agent to your build as described in Mockito's documentation: https://javadoc.io/doc/org.mockito/mockito-core/latest/org.mockito/org/mockito/Mockito.html#0.3
+WARNING: A Java agent has been loaded dynamically (E:\tools\maven\net\bytebuddy\byte-buddy-agent\1.18.10\byte-buddy-agent-1.18.10.jar)
+WARNING: If a serviceability tool is in use, please run with -XX:+EnableDynamicAgentLoading to hide this warning
+WARNING: If a serviceability tool is not in use, please run with -Djdk.instrument.traceUsage for more information
+WARNING: Dynamic loading of agents will be disallowed by default in a future release
+OpenJDK 64-Bit Server VM warning: Sharing is only supported for boot loader classes because bootstrap classpath has been appended
+14:39:50.163 [main] INFO org.hibernate.validator.internal.util.Version -- HV000001: Hibernate Validator 9.1.0.Final
+14:39:50.774 [main] INFO org.springframework.mock.web.MockServletContext -- Initializing Spring TestDispatcherServlet ''
+14:39:50.776 [main] INFO org.springframework.test.web.servlet.TestDispatcherServlet -- Initializing Servlet ''
+14:39:50.779 [main] INFO org.springframework.test.web.servlet.TestDispatcherServlet -- Completed initialization in 2 ms
+14:39:51.177 [main] INFO org.springframework.mock.web.MockServletContext -- Initializing Spring TestDispatcherServlet ''
+14:39:51.177 [main] INFO org.springframework.test.web.servlet.TestDispatcherServlet -- Initializing Servlet ''
+14:39:51.177 [main] INFO org.springframework.test.web.servlet.TestDispatcherServlet -- Completed initialization in 0 ms
+14:39:51.539 [main] INFO org.springframework.test.context.support.AnnotationConfigContextLoaderUtils -- Could not detect default configuration classes for test class [com.example.accounting.reporting.DefaultReportingServiceTest]: DefaultReportingServiceTest does not declare any static, non-private, non-final, nested classes annotated with @Configuration.
+14:39:51.767 [main] INFO org.springframework.boot.test.context.SpringBootTestContextBootstrapper -- Found @SpringBootConfiguration com.example.accounting.AccountingApplication for test class com.example.accounting.reporting.DefaultReportingServiceTest
+14:39:51.818 [main] INFO org.springframework.test.context.support.AnnotationConfigContextLoaderUtils -- Could not detect default configuration classes for test class [com.example.accounting.reporting.DefaultReportingServiceTest]: DefaultReportingServiceTest does not declare any static, non-private, non-final, nested classes annotated with @Configuration.
+14:39:51.820 [main] INFO org.springframework.boot.test.context.SpringBootTestContextBootstrapper -- Found @SpringBootConfiguration com.example.accounting.AccountingApplication for test class com.example.accounting.reporting.DefaultReportingServiceTest
+14:39:51.906 [main] INFO org.springframework.boot.devtools.restart.RestartApplicationListener -- Restart disabled due to context in which it is running
+
+  .   ____          _            __ _ _
+ /\\ / ___'_ __ _ _(_)_ __  __ _ \ \ \ \
+( ( )\___ | '_ | '_| | '_ \/ _` | \ \ \ \
+ \\/  ___)| |_)| | | | | || (_| |  ) ) ) )
+  '  |____| .__|_| |_|_| |_\__, | / / / /
+ =========|_|==============|___/=/_/_/_/
+
+ :: Spring Boot ::                (v4.1.0)
+
+2026-11-13T14:39:52.745+08:00  INFO 19480 --- [accounting] [           main] c.e.a.r.DefaultReportingServiceTest      : Starting DefaultReportingServiceTest using Java 21 with PID 19480 (started by pzr in E:\projects\ai-accouting-system)
+2026-11-13T14:39:52.747+08:00  INFO 19480 --- [accounting] [           main] c.e.a.r.DefaultReportingServiceTest      : The following 1 profile is active: "local"
+2026-11-13T14:39:54.644+08:00  INFO 19480 --- [accounting] [           main] .s.d.r.c.RepositoryConfigurationDelegate : Bootstrapping Spring Data JPA repositories in DEFAULT mode.
+2026-11-13T14:39:54.717+08:00  INFO 19480 --- [accounting] [           main] .s.d.r.c.RepositoryConfigurationDelegate : Finished Spring Data repository scanning in 57 ms. Found 0 JPA repository interfaces.
+2026-11-13T14:39:55.388+08:00  WARN 19480 --- [accounting] [           main] trationDelegate$BeanPostProcessorChecker : Bean 'org.springframework.ai.mcp.server.common.autoconfigure.annotations.McpServerAnnotationScannerAutoConfiguration' of type [org.springframework.ai.mcp.server.common.autoconfigure.annotations.McpServerAnnotationScannerAutoConfiguration] is not eligible for getting processed by all BeanPostProcessors (for example: not eligible for auto-proxying). Is this bean getting eagerly injected/applied to a currently created BeanPostProcessor [serverAnnotatedMethodBeanPostProcessor]? Check the corresponding BeanPostProcessor declaration and its dependencies/advisors. If this bean does not have to be post-processed, declare it with ROLE_INFRASTRUCTURE.
+2026-11-13T14:39:55.391+08:00  WARN 19480 --- [accounting] [           main] trationDelegate$BeanPostProcessorChecker : Bean 'serverAnnotatedBeanRegistry' of type [org.springframework.ai.mcp.server.common.autoconfigure.annotations.McpServerAnnotationScannerAutoConfiguration$ServerMcpAnnotatedBeans] is not eligible for getting processed by all BeanPostProcessors (for example: not eligible for auto-proxying). Is this bean getting eagerly injected/applied to a currently created BeanPostProcessor [serverAnnotatedMethodBeanPostProcessor]? Check the corresponding BeanPostProcessor declaration and its dependencies/advisors. If this bean does not have to be post-processed, declare it with ROLE_INFRASTRUCTURE.
+2026-11-13T14:39:55.406+08:00  WARN 19480 --- [accounting] [           main] trationDelegate$BeanPostProcessorChecker : Bean 'stringOrNumberMigrationVersionConverter' of type [org.springframework.boot.flyway.autoconfigure.FlywayAutoConfiguration$StringOrNumberToMigrationVersionConverter] is not eligible for getting processed by all BeanPostProcessors (for example: not eligible for auto-proxying). Is this bean getting eagerly injected/applied to a currently created BeanPostProcessor [serverAnnotatedMethodBeanPostProcessor]? Check the corresponding BeanPostProcessor declaration and its dependencies/advisors. If this bean does not have to be post-processed, declare it with ROLE_INFRASTRUCTURE.
+2026-11-13T14:39:55.410+08:00  WARN 19480 --- [accounting] [           main] trationDelegate$BeanPostProcessorChecker : Bean 'spring.ai.mcp.server.annotation-scanner-org.springframework.ai.mcp.server.common.autoconfigure.annotations.McpServerAnnotationScannerProperties' of type [org.springframework.ai.mcp.server.common.autoconfigure.annotations.McpServerAnnotationScannerProperties] is not eligible for getting processed by all BeanPostProcessors (for example: not eligible for auto-proxying). Is this bean getting eagerly injected/applied to a currently created BeanPostProcessor [serverAnnotatedMethodBeanPostProcessor]? Check the corresponding BeanPostProcessor declaration and its dependencies/advisors. If this bean does not have to be post-processed, declare it with ROLE_INFRASTRUCTURE.
+2026-11-13T14:39:55.735+08:00  INFO 19480 --- [accounting] [           main] com.zaxxer.hikari.HikariDataSource       : HikariPool-1 - Starting...
+2026-11-13T14:39:55.945+08:00  INFO 19480 --- [accounting] [           main] com.zaxxer.hikari.pool.HikariPool        : HikariPool-1 - Added connection org.postgresql.jdbc.PgConnection@558fa64a
+2026-11-13T14:39:55.948+08:00  INFO 19480 --- [accounting] [           main] com.zaxxer.hikari.HikariDataSource       : HikariPool-1 - Start completed.
+2026-11-13T14:39:55.981+08:00  INFO 19480 --- [accounting] [           main] org.flywaydb.core.FlywayExecutor         : Database: jdbc:postgresql://localhost:5432/ai-accounting-test (PostgreSQL 16.10)
+2026-11-13T14:39:56.061+08:00  INFO 19480 --- [accounting] [           main] o.f.c.i.s.JdbcTableSchemaHistory         : Creating Schema History table "test_e38ba03e57a64e35a919b0d35abd98df"."flyway_schema_history" ...
+2026-11-13T14:39:56.315+08:00  INFO 19480 --- [accounting] [           main] o.f.core.internal.command.DbMigrate      : Current version of schema "test_e38ba03e57a64e35a919b0d35abd98df": << Empty Schema >>
+2026-11-13T14:39:56.323+08:00  INFO 19480 --- [accounting] [           main] o.f.core.internal.command.DbMigrate      : Migrating schema "test_e38ba03e57a64e35a919b0d35abd98df" to version "1 - baseline"
+2026-11-13T14:39:56.328+08:00  INFO 19480 --- [accounting] [           main] o.f.c.i.s.DefaultSqlScriptExecutor       : +----------+
+| ?column? |
++----------+
+| 1        |
++----------+
+
+2026-11-13T14:39:56.362+08:00  INFO 19480 --- [accounting] [           main] o.f.core.internal.command.DbMigrate      : Migrating schema "test_e38ba03e57a64e35a919b0d35abd98df" to version "2 - identity and ledger"
+2026-11-13T14:39:56.507+08:00  INFO 19480 --- [accounting] [           main] o.f.core.internal.command.DbMigrate      : Migrating schema "test_e38ba03e57a64e35a919b0d35abd98df" to version "3 - accounts and periods"
+2026-11-13T14:39:56.604+08:00  INFO 19480 --- [accounting] [           main] o.f.core.internal.command.DbMigrate      : Migrating schema "test_e38ba03e57a64e35a919b0d35abd98df" to version "4 - dimensions"
+2026-11-13T14:39:56.716+08:00  INFO 19480 --- [accounting] [           main] o.f.core.internal.command.DbMigrate      : Migrating schema "test_e38ba03e57a64e35a919b0d35abd98df" to version "5 - opening balances"
+2026-11-13T14:39:56.821+08:00  INFO 19480 --- [accounting] [           main] o.f.core.internal.command.DbMigrate      : Migrating schema "test_e38ba03e57a64e35a919b0d35abd98df" to version "6 - period action audit"
+2026-11-13T14:39:56.877+08:00  INFO 19480 --- [accounting] [           main] o.f.core.internal.command.DbMigrate      : Migrating schema "test_e38ba03e57a64e35a919b0d35abd98df" to version "7 - report formula snapshots"
+2026-11-13T14:39:56.947+08:00  INFO 19480 --- [accounting] [           main] o.f.core.internal.command.DbMigrate      : Migrating schema "test_e38ba03e57a64e35a919b0d35abd98df" to version "8 - vouchers"
+2026-11-13T14:39:57.151+08:00  INFO 19480 --- [accounting] [           main] o.f.core.internal.command.DbMigrate      : Migrating schema "test_e38ba03e57a64e35a919b0d35abd98df" to version "9 - audit revisions"
+2026-11-13T14:39:57.225+08:00  INFO 19480 --- [accounting] [           main] o.f.core.internal.command.DbMigrate      : Migrating schema "test_e38ba03e57a64e35a919b0d35abd98df" to version "10 - documents and jobs"
+2026-11-13T14:39:57.396+08:00  INFO 19480 --- [accounting] [           main] o.f.core.internal.command.DbMigrate      : Migrating schema "test_e38ba03e57a64e35a919b0d35abd98df" to version "11 - idempotency"
+2026-11-13T14:39:57.424+08:00  INFO 19480 --- [accounting] [           main] o.f.core.internal.command.DbMigrate      : Migrating schema "test_e38ba03e57a64e35a919b0d35abd98df" to version "12 - agent tool audit"
+2026-11-13T14:39:57.469+08:00  INFO 19480 --- [accounting] [           main] o.f.core.internal.command.DbMigrate      : Migrating schema "test_e38ba03e57a64e35a919b0d35abd98df" to version "13 - voucher reversal uniqueness"
+2026-11-13T14:39:57.490+08:00  INFO 19480 --- [accounting] [           main] o.f.core.internal.command.DbMigrate      : Migrating schema "test_e38ba03e57a64e35a919b0d35abd98df" to version "14 - document idempotency"
+2026-11-13T14:39:57.523+08:00  INFO 19480 --- [accounting] [           main] o.f.core.internal.command.DbMigrate      : Migrating schema "test_e38ba03e57a64e35a919b0d35abd98df" to version "15 - agent tool audit outcomes"
+2026-11-13T14:39:57.577+08:00  INFO 19480 --- [accounting] [           main] o.f.core.internal.command.DbMigrate      : Migrating schema "test_e38ba03e57a64e35a919b0d35abd98df" to version "16 - account management"
+2026-11-13T14:39:57.860+08:00  INFO 19480 --- [accounting] [           main] o.f.core.internal.command.DbMigrate      : Migrating schema "test_e38ba03e57a64e35a919b0d35abd98df" to version "17 - account management guards"
+2026-11-13T14:39:57.899+08:00  INFO 19480 --- [accounting] [           main] o.f.core.internal.command.DbMigrate      : Migrating schema "test_e38ba03e57a64e35a919b0d35abd98df" to version "18 - continuous account codes"
+2026-11-13T14:39:57.917+08:00  INFO 19480 --- [accounting] [           main] o.f.core.internal.command.DbMigrate      : Migrating schema "test_e38ba03e57a64e35a919b0d35abd98df" to version "19 - continuous account code default"
+2026-11-13T14:39:57.925+08:00  INFO 19480 --- [accounting] [           main] o.f.core.internal.command.DbMigrate      : Migrating schema "test_e38ba03e57a64e35a919b0d35abd98df" to version "20 - unique local usernames"
+2026-11-13T14:39:57.959+08:00  INFO 19480 --- [accounting] [           main] o.f.core.internal.command.DbMigrate      : Migrating schema "test_e38ba03e57a64e35a919b0d35abd98df" to version "21 - user type"
+2026-11-13T14:39:57.971+08:00  INFO 19480 --- [accounting] [           main] o.f.core.internal.command.DbMigrate      : Migrating schema "test_e38ba03e57a64e35a919b0d35abd98df" to version "22 - accounting experience"
+2026-11-13T14:39:58.068+08:00  INFO 19480 --- [accounting] [           main] o.f.core.internal.command.DbMigrate      : Migrating schema "test_e38ba03e57a64e35a919b0d35abd98df" to version "23 - fixed assets"
+2026-11-13T14:39:58.483+08:00  INFO 19480 --- [accounting] [           main] o.f.core.internal.command.DbMigrate      : Migrating schema "test_e38ba03e57a64e35a919b0d35abd98df" to version "24 - allow negative opening balances"
+2026-11-13T14:39:58.493+08:00  INFO 19480 --- [accounting] [           main] o.f.core.internal.command.DbMigrate      : Migrating schema "test_e38ba03e57a64e35a919b0d35abd98df" to version "25 - make agent tool audit async"
+2026-11-13T14:39:58.513+08:00  INFO 19480 --- [accounting] [           main] o.f.core.internal.command.DbMigrate      : Migrating schema "test_e38ba03e57a64e35a919b0d35abd98df" to version "26 - account balance projection"
+2026-11-13T14:39:58.770+08:00  INFO 19480 --- [accounting] [           main] o.f.core.internal.command.DbMigrate      : Migrating schema "test_e38ba03e57a64e35a919b0d35abd98df" to version "27 - balance projection retry state"
+2026-11-13T14:39:58.807+08:00  INFO 19480 --- [accounting] [           main] o.f.core.internal.command.DbMigrate      : Migrating schema "test_e38ba03e57a64e35a919b0d35abd98df" to version "28 - balance rebuild audit"
+2026-11-13T14:39:58.874+08:00  INFO 19480 --- [accounting] [           main] o.f.core.internal.command.DbMigrate      : Migrating schema "test_e38ba03e57a64e35a919b0d35abd98df" to version "29 - ledger description"
+2026-11-13T14:39:58.904+08:00  INFO 19480 --- [accounting] [           main] o.f.core.internal.command.DbMigrate      : Migrating schema "test_e38ba03e57a64e35a919b0d35abd98df" to version "30 - voucher update balance projection"
+2026-11-13T14:39:58.940+08:00  INFO 19480 --- [accounting] [           main] o.f.core.internal.command.DbMigrate      : Migrating schema "test_e38ba03e57a64e35a919b0d35abd98df" to version "31 - normalize legacy reversal status"
+2026-11-13T14:39:58.980+08:00  INFO 19480 --- [accounting] [           main] o.f.core.internal.command.DbMigrate      : Migrating schema "test_e38ba03e57a64e35a919b0d35abd98df" to version "32 - strong voucher balance consistency"
+2026-11-13T14:39:59.012+08:00  INFO 19480 --- [accounting] [           main] o.f.core.internal.command.DbMigrate      : Migrating schema "test_e38ba03e57a64e35a919b0d35abd98df" to version "33 - defer voucher idempotency reference"
+2026-11-13T14:39:59.021+08:00  INFO 19480 --- [accounting] [           main] o.f.core.internal.command.DbMigrate      : Migrating schema "test_e38ba03e57a64e35a919b0d35abd98df" to version "34 - remove general accounting experience"
+2026-11-13T14:39:59.034+08:00  INFO 19480 --- [accounting] [           main] o.f.core.internal.command.DbMigrate      : Migrating schema "test_e38ba03e57a64e35a919b0d35abd98df" to version "35 - rolling account balance projection"
+2026-11-13T14:39:59.082+08:00  INFO 19480 --- [accounting] [           main] o.f.core.internal.command.DbMigrate      : Migrating schema "test_e38ba03e57a64e35a919b0d35abd98df" to version "36 - index accounts by creation time"
+2026-11-13T14:39:59.289+08:00  INFO 19480 --- [accounting] [           main] o.f.core.internal.command.DbMigrate      : Migrating schema "test_e38ba03e57a64e35a919b0d35abd98df" to version "37 - preserve negative amount directions"
+2026-11-13T14:39:59.299+08:00  INFO 19480 --- [accounting] [           main] o.f.core.internal.command.DbMigrate      : Migrating schema "test_e38ba03e57a64e35a919b0d35abd98df" to version "38 - period closing"
+2026-11-13T14:39:59.405+08:00  INFO 19480 --- [accounting] [           main] o.f.core.internal.command.DbMigrate      : Migrating schema "test_e38ba03e57a64e35a919b0d35abd98df" to version "39 - account types and normal balance"
+2026-11-13T14:39:59.419+08:00  INFO 19480 --- [accounting] [           main] o.f.core.internal.command.DbMigrate      : Migrating schema "test_e38ba03e57a64e35a919b0d35abd98df" to version "40 - rebuild balance snapshots"
+2026-11-13T14:39:59.432+08:00  INFO 19480 --- [accounting] [           main] o.f.core.internal.command.DbMigrate      : Migrating schema "test_e38ba03e57a64e35a919b0d35abd98df" to version "41 - parent accounts sum raw debit credit"
+2026-11-13T14:39:59.443+08:00  INFO 19480 --- [accounting] [           main] o.f.core.internal.command.DbMigrate      : Migrating schema "test_e38ba03e57a64e35a919b0d35abd98df" to version "42 - widen voucher number"
+2026-11-13T14:39:59.489+08:00  INFO 19480 --- [accounting] [           main] o.f.core.internal.command.DbMigrate      : Migrating schema "test_e38ba03e57a64e35a919b0d35abd98df" to version "43 - operating profit loss projection"
+2026-11-13T14:39:59.540+08:00  INFO 19480 --- [accounting] [           main] o.f.core.internal.command.DbMigrate      : Migrating schema "test_e38ba03e57a64e35a919b0d35abd98df" to version "44 - dimension combinations"
+2026-11-13T14:39:59.821+08:00  INFO 19480 --- [accounting] [           main] o.f.core.internal.command.DbMigrate      : Migrating schema "test_e38ba03e57a64e35a919b0d35abd98df" to version "45 - allow dimension balance directional totals"
+2026-11-13T14:39:59.830+08:00  INFO 19480 --- [accounting] [           main] o.f.core.internal.command.DbMigrate      : Migrating schema "test_e38ba03e57a64e35a919b0d35abd98df" to version "46 - dimension master data lifecycle"
+2026-11-13T14:39:59.838+08:00  INFO 19480 --- [accounting] [           main] o.f.core.internal.command.DbMigrate      : Migrating schema "test_e38ba03e57a64e35a919b0d35abd98df" to version "47 - protect legacy opening balance uniqueness"
+2026-11-13T14:39:59.862+08:00  INFO 19480 --- [accounting] [           main] o.f.core.internal.command.DbMigrate      : Migrating schema "test_e38ba03e57a64e35a919b0d35abd98df" to version "48 - bridge legacy opening balance writes"
+2026-11-13T14:39:59.894+08:00  INFO 19480 --- [accounting] [           main] o.f.core.internal.command.DbMigrate      : Migrating schema "test_e38ba03e57a64e35a919b0d35abd98df" to version "49 - fixed asset disposal lifecycle"
+2026-11-13T14:39:59.930+08:00  INFO 19480 --- [accounting] [           main] o.f.core.internal.command.DbMigrate      : Migrating schema "test_e38ba03e57a64e35a919b0d35abd98df" to version "50 - fixed asset cancellation audit"
+2026-11-13T14:39:59.946+08:00  INFO 19480 --- [accounting] [           main] o.f.core.internal.command.DbMigrate      : Migrating schema "test_e38ba03e57a64e35a919b0d35abd98df" to version "51 - fixed asset run voucher ownership"
+2026-11-13T14:39:59.960+08:00  INFO 19480 --- [accounting] [           main] o.f.core.internal.command.DbMigrate      : Migrating schema "test_e38ba03e57a64e35a919b0d35abd98df" to version "52 - stable standard account mapping"
+2026-11-13T14:40:00.023+08:00  INFO 19480 --- [accounting] [           main] o.f.core.internal.command.DbMigrate      : Migrating schema "test_e38ba03e57a64e35a919b0d35abd98df" to version "53 - correct standard account mapping"
+2026-11-13T14:40:00.036+08:00  INFO 19480 --- [accounting] [           main] o.f.core.internal.command.DbMigrate      : Migrating schema "test_e38ba03e57a64e35a919b0d35abd98df" to version "54 - enforce standard account key updates"
+2026-11-13T14:40:00.043+08:00  INFO 19480 --- [accounting] [           main] o.f.core.internal.command.DbMigrate      : Migrating schema "test_e38ba03e57a64e35a919b0d35abd98df" to version "55 - stage4 backend performance"
+2026-11-13T14:40:00.084+08:00  INFO 19480 --- [accounting] [           main] o.f.core.internal.command.DbMigrate      : Migrating schema "test_e38ba03e57a64e35a919b0d35abd98df" to version "56 - audit cursor filter order index"
+2026-11-13T14:40:00.120+08:00  INFO 19480 --- [accounting] [           main] o.f.core.internal.command.DbMigrate      : Migrating schema "test_e38ba03e57a64e35a919b0d35abd98df" to version "57 - audit cursor filter matrix indexes"
+2026-11-13T14:40:00.162+08:00  INFO 19480 --- [accounting] [           main] o.f.core.internal.command.DbMigrate      : Migrating schema "test_e38ba03e57a64e35a919b0d35abd98df" to version "58 - sub ledger checkpoints"
+2026-11-13T14:40:00.252+08:00  INFO 19480 --- [accounting] [           main] o.f.core.internal.command.DbMigrate      : Migrating schema "test_e38ba03e57a64e35a919b0d35abd98df" to version "59 - sub ledger checkpoint epochs"
+2026-11-13T14:40:00.290+08:00  INFO 19480 --- [accounting] [           main] o.f.core.internal.command.DbMigrate      : Migrating schema "test_e38ba03e57a64e35a919b0d35abd98df" to version "60 - complete sub ledger checkpoint invalidation"
+2026-11-13T14:40:00.300+08:00  INFO 19480 --- [accounting] [           main] o.f.core.internal.command.DbMigrate      : Migrating schema "test_e38ba03e57a64e35a919b0d35abd98df" to version "61 - report formula editor"
+2026-11-13T14:40:00.429+08:00  INFO 19480 --- [accounting] [           main] o.f.core.internal.command.DbMigrate      : Migrating schema "test_e38ba03e57a64e35a919b0d35abd98df" to version "62 - cash flow report index"
+2026-11-13T14:40:00.457+08:00  INFO 19480 --- [accounting] [           main] o.f.core.internal.command.DbMigrate      : Migrating schema "test_e38ba03e57a64e35a919b0d35abd98df" to version "63 - ledger cash flow check"
+2026-11-13T14:40:00.465+08:00  INFO 19480 --- [accounting] [           main] o.f.core.internal.command.DbMigrate      : Migrating schema "test_e38ba03e57a64e35a919b0d35abd98df" to version "64 - backfill missing dimension balances"
+2026-11-13T14:40:00.481+08:00  INFO 19480 --- [accounting] [           main] o.f.core.internal.command.DbMigrate      : Migrating schema "test_e38ba03e57a64e35a919b0d35abd98df" to version "65 - normalize voucher numbers"
+2026-11-13T14:40:00.489+08:00  INFO 19480 --- [accounting] [           main] o.f.core.internal.command.DbMigrate      : Migrating schema "test_e38ba03e57a64e35a919b0d35abd98df" to version "66 - voucher renumber operations"
+2026-11-13T14:40:00.575+08:00  INFO 19480 --- [accounting] [           main] o.f.core.internal.command.DbMigrate      : Migrating schema "test_e38ba03e57a64e35a919b0d35abd98df" to version "67 - account reconstruction and import modes"
+2026-11-13T14:40:00.610+08:00  INFO 19480 --- [accounting] [           main] o.f.c.i.s.DefaultSqlScriptExecutor       : DB: ��ϵ "account_import" �� Լ��"ck_account_import_mode" ������
+2026-11-13T14:40:00.622+08:00  INFO 19480 --- [accounting] [           main] o.f.core.internal.command.DbMigrate      : Successfully applied 67 migrations to schema "test_e38ba03e57a64e35a919b0d35abd98df", now at version v67 (execution time 00:03.668s)
+2026-11-13T14:40:00.839+08:00  INFO 19480 --- [accounting] [           main] org.hibernate.orm.jpa                    : HHH008540: Processing PersistenceUnitInfo [name: default]
+2026-11-13T14:40:00.941+08:00  INFO 19480 --- [accounting] [           main] org.hibernate.orm.core                   : HHH000001: Hibernate ORM core version 7.4.1.Final
+2026-11-13T14:40:01.408+08:00  INFO 19480 --- [accounting] [           main] o.s.o.j.p.SpringPersistenceUnitInfo      : No LoadTimeWeaver setup: ignoring JPA class transformer
+2026-11-13T14:40:01.537+08:00  INFO 19480 --- [accounting] [           main] org.hibernate.orm.connections.pooling    : HHH10001005: Database info:
+	Database JDBC URL [jdbc:postgresql://localhost:5432/ai-accounting-test]
+	Database driver: PostgreSQL JDBC Driver
+	Database dialect: PostgreSQLDialect
+	Database version: 16.10
+	Default catalog/schema: ai-accounting-test/test_e38ba03e57a64e35a919b0d35abd98df
+	Autocommit mode: undefined/unknown
+	Isolation level: READ_COMMITTED [default READ_COMMITTED]
+	JDBC fetch size: none
+	Pool: DataSourceConnectionProvider
+	Minimum pool size: undefined/unknown
+	Maximum pool size: undefined/unknown
+2026-11-13T14:40:02.374+08:00  INFO 19480 --- [accounting] [           main] org.hibernate.orm.core                   : HHH000489: No JTA platform available (set 'hibernate.transaction.jta.platform' to enable JTA platform integration)
+2026-11-13T14:40:02.452+08:00  INFO 19480 --- [accounting] [           main] j.LocalContainerEntityManagerFactoryBean : Initialized JPA EntityManagerFactory for persistence unit 'default'
+2026-11-13T14:40:05.357+08:00  INFO 19480 --- [accounting] [           main] .c.a.McpServerStatelessAutoConfiguration : Registered tools: 81
+2026-11-13T14:40:05.525+08:00  WARN 19480 --- [accounting] [           main] m.a.p.r.SyncStatelessMcpResourceProvider : No resource methods found in the provided resource objects: []
+2026-11-13T14:40:05.527+08:00  WARN 19480 --- [accounting] [           main] m.a.p.r.SyncStatelessMcpResourceProvider : No resource methods found in the provided resource objects: []
+2026-11-13T14:40:05.530+08:00  WARN 19480 --- [accounting] [           main] a.m.a.p.p.SyncStatelessMcpPromptProvider : No prompt methods found in the provided prompt objects: []
+2026-11-13T14:40:05.532+08:00  WARN 19480 --- [accounting] [           main] m.a.p.c.SyncStatelessMcpCompleteProvider : No complete methods found in the provided complete objects: []
+2026-11-13T14:40:06.041+08:00  INFO 19480 --- [accounting] [           main] o.s.b.a.e.web.EndpointLinksResolver      : Exposing 3 endpoints beneath base path '/actuator'
+2026-11-13T14:40:06.123+08:00  INFO 19480 --- [accounting] [           main] c.e.a.r.DefaultReportingServiceTest      : Started DefaultReportingServiceTest in 14.232 seconds (process running for 34.396)
+2026-11-13T14:40:06.306+08:00  WARN 19480 --- [accounting] [           main] o.s.core.events.SpringDocAppInitializer  : SpringDoc /v1/openapi.json endpoint is enabled by default. To disable it in production, set the property 'springdoc.api-docs.enabled=false'
+2026-11-13T14:40:07.734+08:00  INFO 19480 --- [accounting] [           main] t.c.s.AnnotationConfigContextLoaderUtils : Could not detect default configuration classes for test class [com.example.accounting.reporting.QuerySnapshotIntegrationTest]: QuerySnapshotIntegrationTest does not declare any static, non-private, non-final, nested classes annotated with @Configuration.
+2026-11-13T14:40:07.740+08:00  INFO 19480 --- [accounting] [           main] .b.t.c.SpringBootTestContextBootstrapper : Found @SpringBootConfiguration com.example.accounting.AccountingApplication for test class com.example.accounting.reporting.QuerySnapshotIntegrationTest
+2026-11-13T14:40:07.742+08:00  INFO 19480 --- [accounting] [           main] t.c.s.AnnotationConfigContextLoaderUtils : Could not detect default configuration classes for test class [com.example.accounting.reporting.QuerySnapshotIntegrationTest]: QuerySnapshotIntegrationTest does not declare any static, non-private, non-final, nested classes annotated with @Configuration.
+2026-11-13T14:40:07.743+08:00  INFO 19480 --- [accounting] [           main] .b.t.c.SpringBootTestContextBootstrapper : Found @SpringBootConfiguration com.example.accounting.AccountingApplication for test class com.example.accounting.reporting.QuerySnapshotIntegrationTest
+2026-11-13T14:40:07.750+08:00  INFO 19480 --- [accounting] [           main] o.s.b.d.r.RestartApplicationListener     : Restart disabled due to context in which it is running
+
+  .   ____          _            __ _ _
+ /\\ / ___'_ __ _ _(_)_ __  __ _ \ \ \ \
+( ( )\___ | '_ | '_| | '_ \/ _` | \ \ \ \
+ \\/  ___)| |_)| | | | | || (_| |  ) ) ) )
+  '  |____| .__|_| |_|_| |_\__, | / / / /
+ =========|_|==============|___/=/_/_/_/
+
+ :: Spring Boot ::                (v4.1.0)
+
+2026-11-13T14:40:07.791+08:00  INFO 19480 --- [accounting] [           main] c.e.a.r.QuerySnapshotIntegrationTest     : Starting QuerySnapshotIntegrationTest using Java 21 with PID 19480 (started by pzr in E:\projects\ai-accouting-system)
+2026-11-13T14:40:07.792+08:00  INFO 19480 --- [accounting] [           main] c.e.a.r.QuerySnapshotIntegrationTest     : The following 1 profile is active: "local"
+2026-11-13T14:40:08.468+08:00  INFO 19480 --- [accounting] [           main] .s.d.r.c.RepositoryConfigurationDelegate : Bootstrapping Spring Data JPA repositories in DEFAULT mode.
+2026-11-13T14:40:08.516+08:00  INFO 19480 --- [accounting] [           main] .s.d.r.c.RepositoryConfigurationDelegate : Finished Spring Data repository scanning in 42 ms. Found 0 JPA repository interfaces.
+2026-11-13T14:40:08.699+08:00  WARN 19480 --- [accounting] [           main] trationDelegate$BeanPostProcessorChecker : Bean 'org.springframework.ai.mcp.server.common.autoconfigure.annotations.McpServerAnnotationScannerAutoConfiguration' of type [org.springframework.ai.mcp.server.common.autoconfigure.annotations.McpServerAnnotationScannerAutoConfiguration] is not eligible for getting processed by all BeanPostProcessors (for example: not eligible for auto-proxying). Is this bean getting eagerly injected/applied to a currently created BeanPostProcessor [serverAnnotatedMethodBeanPostProcessor]? Check the corresponding BeanPostProcessor declaration and its dependencies/advisors. If this bean does not have to be post-processed, declare it with ROLE_INFRASTRUCTURE.
+2026-11-13T14:40:08.699+08:00  WARN 19480 --- [accounting] [           main] trationDelegate$BeanPostProcessorChecker : Bean 'serverAnnotatedBeanRegistry' of type [org.springframework.ai.mcp.server.common.autoconfigure.annotations.McpServerAnnotationScannerAutoConfiguration$ServerMcpAnnotatedBeans] is not eligible for getting processed by all BeanPostProcessors (for example: not eligible for auto-proxying). Is this bean getting eagerly injected/applied to a currently created BeanPostProcessor [serverAnnotatedMethodBeanPostProcessor]? Check the corresponding BeanPostProcessor declaration and its dependencies/advisors. If this bean does not have to be post-processed, declare it with ROLE_INFRASTRUCTURE.
+2026-11-13T14:40:08.704+08:00  WARN 19480 --- [accounting] [           main] trationDelegate$BeanPostProcessorChecker : Bean 'stringOrNumberMigrationVersionConverter' of type [org.springframework.boot.flyway.autoconfigure.FlywayAutoConfiguration$StringOrNumberToMigrationVersionConverter] is not eligible for getting processed by all BeanPostProcessors (for example: not eligible for auto-proxying). Is this bean getting eagerly injected/applied to a currently created BeanPostProcessor [serverAnnotatedMethodBeanPostProcessor]? Check the corresponding BeanPostProcessor declaration and its dependencies/advisors. If this bean does not have to be post-processed, declare it with ROLE_INFRASTRUCTURE.
+2026-11-13T14:40:08.705+08:00  WARN 19480 --- [accounting] [           main] trationDelegate$BeanPostProcessorChecker : Bean 'spring.ai.mcp.server.annotation-scanner-org.springframework.ai.mcp.server.common.autoconfigure.annotations.McpServerAnnotationScannerProperties' of type [org.springframework.ai.mcp.server.common.autoconfigure.annotations.McpServerAnnotationScannerProperties] is not eligible for getting processed by all BeanPostProcessors (for example: not eligible for auto-proxying). Is this bean getting eagerly injected/applied to a currently created BeanPostProcessor [serverAnnotatedMethodBeanPostProcessor]? Check the corresponding BeanPostProcessor declaration and its dependencies/advisors. If this bean does not have to be post-processed, declare it with ROLE_INFRASTRUCTURE.
+2026-11-13T14:40:08.914+08:00  INFO 19480 --- [accounting] [           main] o.s.boot.tomcat.TomcatWebServer          : Tomcat initialized with port 0 (http)
+2026-11-13T14:40:08.939+08:00  INFO 19480 --- [accounting] [           main] o.apache.catalina.core.StandardService   : Starting service [Tomcat]
+2026-11-13T14:40:08.939+08:00  INFO 19480 --- [accounting] [           main] o.apache.catalina.core.StandardEngine    : Starting Servlet engine: [Apache Tomcat/11.0.22]
+2026-11-13T14:40:09.077+08:00  INFO 19480 --- [accounting] [           main] b.w.c.s.WebApplicationContextInitializer : Root WebApplicationContext: initialization completed in 1284 ms
+2026-11-13T14:40:09.230+08:00  INFO 19480 --- [accounting] [           main] com.zaxxer.hikari.HikariDataSource       : HikariPool-2 - Starting...
+2026-11-13T14:40:09.367+08:00  INFO 19480 --- [accounting] [           main] com.zaxxer.hikari.pool.HikariPool        : HikariPool-2 - Added connection org.postgresql.jdbc.PgConnection@d6d5365
+2026-11-13T14:40:09.368+08:00  INFO 19480 --- [accounting] [           main] com.zaxxer.hikari.HikariDataSource       : HikariPool-2 - Start completed.
+2026-11-13T14:40:09.369+08:00  INFO 19480 --- [accounting] [           main] org.flywaydb.core.FlywayExecutor         : Database: jdbc:postgresql://localhost:5432/ai-accounting-test (PostgreSQL 16.10)
+2026-11-13T14:40:09.555+08:00  INFO 19480 --- [accounting] [           main] o.f.core.internal.command.DbMigrate      : Current version of schema "test_e38ba03e57a64e35a919b0d35abd98df": 67
+2026-11-13T14:40:09.556+08:00  INFO 19480 --- [accounting] [           main] o.f.core.internal.command.DbMigrate      : Schema "test_e38ba03e57a64e35a919b0d35abd98df" is up to date. No migration necessary.
+2026-11-13T14:40:09.610+08:00  INFO 19480 --- [accounting] [           main] org.hibernate.orm.jpa                    : HHH008540: Processing PersistenceUnitInfo [name: default]
+2026-11-13T14:40:09.646+08:00  INFO 19480 --- [accounting] [           main] o.s.o.j.p.SpringPersistenceUnitInfo      : No LoadTimeWeaver setup: ignoring JPA class transformer
+2026-11-13T14:40:09.673+08:00  INFO 19480 --- [accounting] [           main] org.hibernate.orm.connections.pooling    : HHH10001005: Database info:
+	Database JDBC URL [jdbc:postgresql://localhost:5432/ai-accounting-test]
+	Database driver: PostgreSQL JDBC Driver
+	Database dialect: PostgreSQLDialect
+	Database version: 16.10
+	Default catalog/schema: ai-accounting-test/test_e38ba03e57a64e35a919b0d35abd98df
+	Autocommit mode: undefined/unknown
+	Isolation level: READ_COMMITTED [default READ_COMMITTED]
+	JDBC fetch size: none
+	Pool: DataSourceConnectionProvider
+	Minimum pool size: undefined/unknown
+	Maximum pool size: undefined/unknown
+2026-11-13T14:40:09.699+08:00  INFO 19480 --- [accounting] [           main] org.hibernate.orm.core                   : HHH000489: No JTA platform available (set 'hibernate.transaction.jta.platform' to enable JTA platform integration)
+2026-11-13T14:40:09.723+08:00  INFO 19480 --- [accounting] [           main] j.LocalContainerEntityManagerFactoryBean : Initialized JPA EntityManagerFactory for persistence unit 'default'
+2026-11-13T14:40:11.045+08:00  INFO 19480 --- [accounting] [           main] .c.a.McpServerStatelessAutoConfiguration : Registered tools: 81
+2026-11-13T14:40:11.064+08:00  WARN 19480 --- [accounting] [           main] m.a.p.r.SyncStatelessMcpResourceProvider : No resource methods found in the provided resource objects: []
+2026-11-13T14:40:11.065+08:00  WARN 19480 --- [accounting] [           main] m.a.p.r.SyncStatelessMcpResourceProvider : No resource methods found in the provided resource objects: []
+2026-11-13T14:40:11.065+08:00  WARN 19480 --- [accounting] [           main] a.m.a.p.p.SyncStatelessMcpPromptProvider : No prompt methods found in the provided prompt objects: []
+2026-11-13T14:40:11.066+08:00  WARN 19480 --- [accounting] [           main] m.a.p.c.SyncStatelessMcpCompleteProvider : No complete methods found in the provided complete objects: []
+2026-11-13T14:40:11.276+08:00  INFO 19480 --- [accounting] [           main] o.s.b.a.e.web.EndpointLinksResolver      : Exposing 3 endpoints beneath base path '/actuator'
+2026-11-13T14:40:11.338+08:00  INFO 19480 --- [accounting] [           main] o.s.boot.tomcat.TomcatWebServer          : Tomcat started on port 53453 (http) with context path '/'
+2026-11-13T14:40:11.354+08:00  INFO 19480 --- [accounting] [           main] c.e.a.r.QuerySnapshotIntegrationTest     : Started QuerySnapshotIntegrationTest in 3.604 seconds (process running for 39.626)
+2026-11-13T14:40:11.654+08:00  WARN 19480 --- [accounting] [           main] o.s.core.events.SpringDocAppInitializer  : SpringDoc /v1/openapi.json endpoint is enabled by default. To disable it in production, set the property 'springdoc.api-docs.enabled=false'
+2026-11-13T14:40:14.486+08:00  INFO 19480 --- [accounting] [o-auto-1-exec-1] o.a.c.c.C.[Tomcat].[localhost].[/]       : Initializing Spring DispatcherServlet 'dispatcherServlet'
+2026-11-13T14:40:14.486+08:00  INFO 19480 --- [accounting] [o-auto-1-exec-1] o.s.web.servlet.DispatcherServlet        : Initializing Servlet 'dispatcherServlet'
+2026-11-13T14:40:14.488+08:00  INFO 19480 --- [accounting] [o-auto-1-exec-1] o.s.web.servlet.DispatcherServlet        : Completed initialization in 2 ms
+2026-11-13T14:40:16.375+08:00  INFO 19480 --- [accounting] [ool-15-thread-1] c.e.a.v.i.a.DefaultVoucherService        : Voucher deleted: ledgerId=ce82c5b3-7e15-4d93-8e43-2113daac2626, voucherId=f002f3cc-77ff-4023-9966-8f106eb3e1c2, actorId=ef2896ab-82b9-4013-a12f-f90faecd7f1c
+2026-11-13T14:40:17.695+08:00  INFO 19480 --- [accounting] [           main] t.c.s.AnnotationConfigContextLoaderUtils : Could not detect default configuration classes for test class [com.example.accounting.reporting.RollingBalanceProjectionIntegrationTest]: RollingBalanceProjectionIntegrationTest does not declare any static, non-private, non-final, nested classes annotated with @Configuration.
+2026-11-13T14:40:17.697+08:00  INFO 19480 --- [accounting] [           main] .b.t.c.SpringBootTestContextBootstrapper : Found @SpringBootConfiguration com.example.accounting.AccountingApplication for test class com.example.accounting.reporting.RollingBalanceProjectionIntegrationTest
+2026-11-13T14:40:17.699+08:00  INFO 19480 --- [accounting] [           main] t.c.s.AnnotationConfigContextLoaderUtils : Could not detect default configuration classes for test class [com.example.accounting.reporting.RollingBalanceProjectionIntegrationTest]: RollingBalanceProjectionIntegrationTest does not declare any static, non-private, non-final, nested classes annotated with @Configuration.
+2026-11-13T14:40:17.699+08:00  INFO 19480 --- [accounting] [           main] .b.t.c.SpringBootTestContextBootstrapper : Found @SpringBootConfiguration com.example.accounting.AccountingApplication for test class com.example.accounting.reporting.RollingBalanceProjectionIntegrationTest
+2026-11-13T14:40:18.761+08:00  INFO 19480 --- [accounting] [ool-22-thread-1] c.e.a.v.i.a.DefaultVoucherService        : Voucher deleted: ledgerId=49f45c93-d712-42dc-b298-5a4a2f5adee2, voucherId=8b8cb148-7680-4349-a923-0ded408a3912, actorId=bfc8b795-ff1a-41d9-9942-447b7a8631c0
+2026-11-13T14:40:19.082+08:00  INFO 19480 --- [accounting] [           main] c.e.a.v.i.a.DefaultVoucherService        : Voucher deleted: ledgerId=bf82cb2d-0e4b-4a9b-9c11-1bf3720b8d79, voucherId=34b19a38-a64a-44d3-a14c-0dcc3c11c5ff, actorId=71b92ace-2093-4570-a9ce-2f5334c6c9c7
+2026-11-13T14:40:19.533+08:00  INFO 19480 --- [accounting] [           main] t.c.s.AnnotationConfigContextLoaderUtils : Could not detect default configuration classes for test class [com.example.accounting.reporting.Stage4ReportingTest]: Stage4ReportingTest does not declare any static, non-private, non-final, nested classes annotated with @Configuration.
+2026-11-13T14:40:19.535+08:00  INFO 19480 --- [accounting] [           main] .b.t.c.SpringBootTestContextBootstrapper : Found @SpringBootConfiguration com.example.accounting.AccountingApplication for test class com.example.accounting.reporting.Stage4ReportingTest
+2026-11-13T14:40:19.536+08:00  INFO 19480 --- [accounting] [           main] t.c.s.AnnotationConfigContextLoaderUtils : Could not detect default configuration classes for test class [com.example.accounting.reporting.Stage4ReportingTest]: Stage4ReportingTest does not declare any static, non-private, non-final, nested classes annotated with @Configuration.
+2026-11-13T14:40:19.537+08:00  INFO 19480 --- [accounting] [           main] .b.t.c.SpringBootTestContextBootstrapper : Found @SpringBootConfiguration com.example.accounting.AccountingApplication for test class com.example.accounting.reporting.Stage4ReportingTest
+2026-11-13T14:40:22.902+08:00  INFO 19480 --- [accounting] [           main] t.c.s.AnnotationConfigContextLoaderUtils : Could not detect default configuration classes for test class [com.example.accounting.reporting.TransactionLockOrderIntegrationTest]: TransactionLockOrderIntegrationTest does not declare any static, non-private, non-final, nested classes annotated with @Configuration.
+2026-11-13T14:40:22.903+08:00  INFO 19480 --- [accounting] [           main] .b.t.c.SpringBootTestContextBootstrapper : Found @SpringBootConfiguration com.example.accounting.AccountingApplication for test class com.example.accounting.reporting.TransactionLockOrderIntegrationTest
+2026-11-13T14:40:22.904+08:00  INFO 19480 --- [accounting] [           main] t.c.s.AnnotationConfigContextLoaderUtils : Could not detect default configuration classes for test class [com.example.accounting.reporting.TransactionLockOrderIntegrationTest]: TransactionLockOrderIntegrationTest does not declare any static, non-private, non-final, nested classes annotated with @Configuration.
+2026-11-13T14:40:22.905+08:00  INFO 19480 --- [accounting] [           main] .b.t.c.SpringBootTestContextBootstrapper : Found @SpringBootConfiguration com.example.accounting.AccountingApplication for test class com.example.accounting.reporting.TransactionLockOrderIntegrationTest
+2026-11-13T14:40:23.726+08:00  WARN 19480 --- [accounting] [           main] org.apache.poi.POIDocument               : DocumentSummaryInformation property set came back as null
+2026-11-13T14:40:23.727+08:00  WARN 19480 --- [accounting] [           main] org.apache.poi.POIDocument               : SummaryInformation property set came back as null
+2026-11-13T14:40:24.158+08:00  INFO 19480 --- [accounting] [ool-26-thread-1] c.e.a.v.i.a.DefaultVoucherService        : Voucher deleted: ledgerId=7ea2cb22-2055-4c3f-ba4d-7368c5c07577, voucherId=fb5e376e-602d-4b4b-85d5-198a9386a62e, actorId=d4b84eb3-c08a-49ae-99b4-85143350da4e
+2026-11-13T14:40:25.927+08:00  INFO 19480 --- [accounting] [ool-41-thread-1] c.e.a.v.i.a.DefaultVoucherService        : Voucher deleted: ledgerId=3290b2b8-669d-4d47-91f4-1e4f555873c9, voucherId=10c95b95-2f43-431e-9b94-257df1126e11, actorId=59e26f85-843b-4708-ac09-e9713373a603
+
+Verified per-class Surefire summaries (51 tests, 0 failures/errors/skips):
+Tests run: 14, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 9.959 s -- in com.example.accounting.reporting.QuerySnapshotIntegrationTest
+Tests run: 3, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.156 s -- in com.example.accounting.reporting.BalanceReadMetadataTest
+Tests run: 9, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 3.363 s -- in com.example.accounting.reporting.Stage4ReportingTest
+Tests run: 7, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 16.27 s -- in com.example.accounting.reporting.DefaultReportingServiceTest
+Tests run: 2, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 16.25 s -- in com.example.accounting.reporting.BookControllerTest
+Tests run: 8, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 3.570 s -- in com.example.accounting.reporting.TransactionLockOrderIntegrationTest
+Tests run: 8, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 1.836 s -- in com.example.accounting.reporting.RollingBalanceProjectionIntegrationTest
