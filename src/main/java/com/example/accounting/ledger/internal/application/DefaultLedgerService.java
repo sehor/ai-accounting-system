@@ -144,7 +144,7 @@ public class DefaultLedgerService implements LedgerService {
     @Transactional
     public LedgerResponses.Ledger renameLedger(
             UUID actorId, UUID ledgerId, LedgerRequests.Rename request) {
-        requireRole(actorId, ledgerId, WRITE_ROLES);
+        requireCommandRole(actorId, ledgerId, WRITE_ROLES);
         if (request == null || (request.name() == null && request.description() == null
                 && request.cashFlowCheckEnabled() == null)) {
             throw problem(422, "EMPTY_LEDGER_UPDATE", "Ledger update is empty",
@@ -224,7 +224,7 @@ public class DefaultLedgerService implements LedgerService {
     @Transactional
     public LedgerResponses.Account createAccount(
             UUID actorId, UUID ledgerId, LedgerRequests.AccountCreate request) {
-        requireRole(actorId, ledgerId, WRITE_ROLES);
+        requireCommandRole(actorId, ledgerId, WRITE_ROLES);
         return createAccount(actorId, ledgerId, request, false);
     }
 
@@ -232,7 +232,7 @@ public class DefaultLedgerService implements LedgerService {
     @Transactional
     public LedgerResponses.Account updateAccount(
             UUID actorId, UUID ledgerId, UUID accountId, LedgerRequests.AccountPatch request) {
-        requireRole(actorId, ledgerId, WRITE_ROLES);
+        requireCommandRole(actorId, ledgerId, WRITE_ROLES);
         return updateAccount(actorId, ledgerId, accountId, request, false);
     }
 
@@ -240,7 +240,7 @@ public class DefaultLedgerService implements LedgerService {
     @Transactional
     public LedgerResponses.Account overwriteAccount(
             UUID actorId, UUID ledgerId, UUID accountId, LedgerRequests.AccountPatch request) {
-        requireRole(actorId, ledgerId, WRITE_ROLES);
+        requireCommandRole(actorId, ledgerId, WRITE_ROLES);
         return updateAccount(actorId, ledgerId, accountId, request, true);
     }
 
@@ -328,7 +328,7 @@ public class DefaultLedgerService implements LedgerService {
     @Override
     @Transactional
     public void deleteAccount(UUID actorId, UUID ledgerId, UUID accountId, long expectedVersion) {
-        requireRole(actorId, ledgerId, WRITE_ROLES);
+        requireCommandRole(actorId, ledgerId, WRITE_ROLES);
         LedgerResponses.Account before = requireAccount(ledgerId, accountId);
         if (before.version() != expectedVersion) {
             throw versionConflict();
@@ -372,7 +372,7 @@ public class DefaultLedgerService implements LedgerService {
     @Transactional
     public AccountCodeRule updateAccountCodeRule(
             UUID actorId, UUID ledgerId, LedgerRequests.AccountCodeRuleUpdate request) {
-        requireRole(actorId, ledgerId, WRITE_ROLES);
+        requireCommandRole(actorId, ledgerId, WRITE_ROLES);
         AccountCodeRule rule;
         try {
             rule = request.toRule();
@@ -418,7 +418,7 @@ public class DefaultLedgerService implements LedgerService {
     @Transactional
     public LedgerResponses.Account ensureAgentAccount(
             UUID actorId, UUID ledgerId, LedgerRequests.AccountCreate request) {
-        requireRole(actorId, ledgerId, AGENT_ACCOUNT_ROLES);
+        requireCommandRole(actorId, ledgerId, AGENT_ACCOUNT_ROLES);
         String code = request.code().trim();
         String name = request.name().trim();
         String category = request.category().trim().toUpperCase(Locale.ROOT);
@@ -465,7 +465,7 @@ public class DefaultLedgerService implements LedgerService {
     @Transactional
     public LedgerResponses.DimensionType createDimensionType(
             UUID actorId, UUID ledgerId, LedgerRequests.DimensionTypeCreate request) {
-        requireRole(actorId, ledgerId, WRITE_ROLES);
+        requireCommandRole(actorId, ledgerId, WRITE_ROLES);
         UUID id = UUID.randomUUID();
         ledgers.createDimensionType(id, ledgerId, request.code().trim().toUpperCase(Locale.ROOT),
                 request.name().trim(), Boolean.TRUE.equals(request.required()));
@@ -479,7 +479,7 @@ public class DefaultLedgerService implements LedgerService {
     @Transactional
     public LedgerResponses.DimensionType updateDimensionType(
             UUID actorId, UUID ledgerId, UUID typeId, LedgerRequests.DimensionTypePatch request) {
-        requireRole(actorId, ledgerId, WRITE_ROLES);
+        requireCommandRole(actorId, ledgerId, WRITE_ROLES);
         LedgerResponses.DimensionType before = ledgers.findDimensionType(ledgerId, typeId).orElseThrow(() ->
                 problem(404, "DIMENSION_TYPE_NOT_FOUND", "Dimension type not found",
                         "The dimension type is not available to this ledger"));
@@ -542,7 +542,7 @@ public class DefaultLedgerService implements LedgerService {
     public LedgerResponses.DimensionValue updateDimensionValue(
             UUID actorId, UUID ledgerId, UUID typeId, UUID valueId,
             LedgerRequests.DimensionValuePatch request) {
-        requireRole(actorId, ledgerId, WRITE_ROLES);
+        requireCommandRole(actorId, ledgerId, WRITE_ROLES);
         LedgerResponses.DimensionValue before = ledgers.findDimensionValue(ledgerId, valueId)
                 .filter(value -> value.dimensionTypeId().equals(typeId))
                 .orElseThrow(() -> problem(404, "DIMENSION_VALUE_NOT_FOUND", "Dimension value not found",
@@ -589,9 +589,7 @@ public class DefaultLedgerService implements LedgerService {
     private List<LedgerResponses.OpeningBalance> replaceOpeningBalances(
             UUID actorId, UUID ledgerId, List<LedgerRequests.OpeningBalanceLine> lines,
             String operation, String reason) {
-        requireRole(actorId, ledgerId, WRITE_ROLES);
-        ledgers.lockLedger(ledgerId);
-        requireRole(actorId, ledgerId, WRITE_ROLES);
+        requireCommandRole(actorId, ledgerId, WRITE_ROLES);
         List<LedgerResponses.OpeningBalance> before = ledgers.listOpeningBalances(ledgerId);
         if (ledgers.hasConfirmedOpeningBalances(ledgerId)) {
             throw confirmedOpeningBalance();
@@ -633,9 +631,7 @@ public class DefaultLedgerService implements LedgerService {
     @Override
     @Transactional
     public int confirmOpeningBalances(UUID actorId, UUID ledgerId, String reason) {
-        requireRole(actorId, ledgerId, WRITE_ROLES);
-        ledgers.lockLedger(ledgerId);
-        requireRole(actorId, ledgerId, WRITE_ROLES);
+        requireCommandRole(actorId, ledgerId, WRITE_ROLES);
         List<LedgerResponses.OpeningBalance> before = ledgers.listOpeningBalances(ledgerId);
         LedgerRepository.OpeningTotals totals = ledgers.openingTotals(ledgerId);
         if (totals.debit().compareTo(totals.credit()) != 0) {
@@ -671,7 +667,7 @@ public class DefaultLedgerService implements LedgerService {
     @Transactional
     public List<LedgerResponses.OpeningBalance> importOpeningBalances(
             UUID actorId, UUID ledgerId, InputStream input, String reason) {
-        requireRole(actorId, ledgerId, WRITE_ROLES);
+        requireCommandRole(actorId, ledgerId, WRITE_ROLES);
         List<LedgerRequests.OpeningBalanceLine> lines = new ArrayList<>();
         try (BufferedReader reader = new BufferedReader(new InputStreamReader(input, StandardCharsets.UTF_8))) {
             String header = reader.readLine();
@@ -865,7 +861,8 @@ public class DefaultLedgerService implements LedgerService {
     }
 
     private void requireDimensionType(UUID actorId, UUID ledgerId, UUID typeId, boolean write) {
-        requireRole(actorId, ledgerId, write ? WRITE_ROLES : VIEW_ROLES);
+        if (write) requireCommandRole(actorId, ledgerId, WRITE_ROLES);
+        else requireRole(actorId, ledgerId, VIEW_ROLES);
         boolean available = write
                 ? ledgers.activeDimensionTypeExists(ledgerId, typeId)
                 : ledgers.findDimensionType(ledgerId, typeId).isPresent();
@@ -1226,6 +1223,12 @@ public class DefaultLedgerService implements LedgerService {
 
     private LedgerResponses.Member requireMember(UUID ledgerId, UUID userId) {
         return ledgers.findMember(ledgerId, userId).orElseThrow(this::membershipNotFound);
+    }
+
+    private void requireCommandRole(UUID actorId, UUID ledgerId, Set<LedgerRole> roles) {
+        requireRole(actorId, ledgerId, roles);
+        ledgers.lockLedger(ledgerId);
+        requireRole(actorId, ledgerId, roles);
     }
 
     private void requireRole(UUID actorId, UUID ledgerId, Set<LedgerRole> roles) {

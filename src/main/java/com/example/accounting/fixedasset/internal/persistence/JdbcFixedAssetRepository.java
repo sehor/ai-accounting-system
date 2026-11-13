@@ -40,7 +40,7 @@ public class JdbcFixedAssetRepository implements FixedAssetRepository {
 
     @Override
     public void lockLedger(UUID ledgerId) {
-        jdbc.queryForObject("select id from ledger where id = ? for update", UUID.class, ledgerId);
+        jdbc.queryForObject("select id from ledger where id = ? for no key update", UUID.class, ledgerId);
     }
 
     @Override

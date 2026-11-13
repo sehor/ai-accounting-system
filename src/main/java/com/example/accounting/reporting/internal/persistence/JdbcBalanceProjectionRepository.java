@@ -42,6 +42,7 @@ public class JdbcBalanceProjectionRepository implements BalanceProjectionReposit
 
     @Override
     public void requireOpenPeriod(UUID ledgerId, UUID periodId) {
+        jdbc.queryForObject("select id from ledger where id = ? for no key update", UUID.class, ledgerId);
         String status = jdbc.query("""
                 select status from accounting_period
                 where ledger_id = ? and id = ?
@@ -55,6 +56,7 @@ public class JdbcBalanceProjectionRepository implements BalanceProjectionReposit
 
     @Override
     public void requireReadyForClose(UUID ledgerId, UUID periodId) {
+        jdbc.queryForObject("select id from ledger where id = ? for no key update", UUID.class, ledgerId);
         String periodStatus = jdbc.query("""
                 select status from accounting_period
                 where ledger_id = ? and id = ? for update
@@ -181,6 +183,7 @@ public class JdbcBalanceProjectionRepository implements BalanceProjectionReposit
 
     @Override
     public void markReopened(UUID ledgerId, UUID periodId) {
+        jdbc.queryForObject("select id from ledger where id = ? for no key update", UUID.class, ledgerId);
         jdbc.update("""
                 update account_period_balance set finalized_at = null, updated_at = now()
                 where ledger_id = ? and period_id = ?
@@ -193,6 +196,7 @@ public class JdbcBalanceProjectionRepository implements BalanceProjectionReposit
 
     @Override
     public void markFinalized(UUID ledgerId, UUID periodId) {
+        jdbc.queryForObject("select id from ledger where id = ? for no key update", UUID.class, ledgerId);
         jdbc.update("""
                 update account_period_balance set finalized_at = now(), updated_at = now()
                 where ledger_id = ? and period_id = ?
@@ -370,7 +374,7 @@ public class JdbcBalanceProjectionRepository implements BalanceProjectionReposit
                     select min(s.last_enqueued_at) from balance_projection_state s
                     where s.ledger_id = l.id
                       and coalesce(s.last_applied_event_id, 0) < coalesce(s.last_enqueued_event_id, 0))
-                for update skip locked limit 1
+                for no key update skip locked limit 1
                 """, rs -> rs.next() ? rs.getObject(1, UUID.class) : null);
         if (ledgerId == null) {
             return new BalanceProjectionRepository.BatchResult(false, 0, 0);
@@ -448,6 +452,7 @@ public class JdbcBalanceProjectionRepository implements BalanceProjectionReposit
         if (ledgerId == null) {
             return;
         }
+        jdbc.queryForObject("select id from ledger where id = ? for no key update", UUID.class, ledgerId);
         jdbc.update("""
                 update balance_projection_state s set status = 'FAILED', attempts = s.attempts + 1,
                     next_attempt_at = now() + case s.attempts
@@ -664,7 +669,7 @@ public class JdbcBalanceProjectionRepository implements BalanceProjectionReposit
     private Long append(UUID ledgerId, UUID periodId, String aggregateType, UUID aggregateId,
                         long aggregateVersion, String eventType,
                         java.util.List<BalanceProjectionService.Entry> entries) {
-        jdbc.queryForObject("select id from ledger where id = ? for update", UUID.class, ledgerId);
+        jdbc.queryForObject("select id from ledger where id = ? for no key update", UUID.class, ledgerId);
         Long eventId = jdbc.query("""
                 insert into balance_projection_event (
                     ledger_id, period_id, aggregate_type, aggregate_id, aggregate_version, event_type)

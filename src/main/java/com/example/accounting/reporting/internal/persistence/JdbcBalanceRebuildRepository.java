@@ -14,11 +14,16 @@ public class JdbcBalanceRebuildRepository implements BalanceRebuildRepository {
 
     private final JdbcTemplate jdbc;
     private final BalanceSnapshotRebuilder snapshots;
-    private final ThreadLocal<UUID> attemptedJob = new ThreadLocal<>();
+    private final ThreadLocal<JobState> attemptedJob = new ThreadLocal<>();
 
     public JdbcBalanceRebuildRepository(JdbcTemplate jdbc, BalanceSnapshotRebuilder snapshots) {
         this.jdbc = jdbc;
         this.snapshots = snapshots;
+    }
+
+    @Override
+    public void lockLedger(UUID ledgerId) {
+        jdbc.queryForObject("select id from ledger where id = ? for no key update", UUID.class, ledgerId);
     }
 
     @Override
@@ -36,6 +41,7 @@ public class JdbcBalanceRebuildRepository implements BalanceRebuildRepository {
     @Override
     public void createJob(UUID jobId, UUID ledgerId, String periodFrom, String periodTo,
                           String reason, UUID requestedBy) {
+        lockLedger(ledgerId);
         jdbc.update("""
                 insert into balance_rebuild_job (id, ledger_id, period_from, period_to, reason, requested_by)
                 values (?, ?, ?, ?, ?, ?)
@@ -75,18 +81,29 @@ public class JdbcBalanceRebuildRepository implements BalanceRebuildRepository {
     @Override
     @Transactional
     public boolean processNextJob() {
+        // Claim the ledger before any job row, matching commands and the projection worker.
+        UUID ledgerId = jdbc.query("""
+                select l.id from ledger l where exists (
+                    select 1 from balance_rebuild_job j
+                    where j.ledger_id = l.id and j.status in ('QUEUED', 'RUNNING'))
+                order by (select min(j.created_at) from balance_rebuild_job j
+                          where j.ledger_id = l.id and j.status in ('QUEUED', 'RUNNING')), l.id
+                for no key update skip locked limit 1
+                """, rs -> rs.next() ? rs.getObject(1, UUID.class) : null);
+        if (ledgerId == null) {
+            return false;
+        }
         JobState job = jdbc.query("""
                 select id, ledger_id, period_from, period_to, processed_periods, total_periods
-                from balance_rebuild_job where status in ('QUEUED', 'RUNNING')
-                order by created_at for update skip locked limit 1
+                from balance_rebuild_job where ledger_id = ? and status in ('QUEUED', 'RUNNING')
+                order by created_at, id for update skip locked limit 1
                 """, rs -> rs.next() ? new JobState(rs.getObject("id", UUID.class),
                 rs.getObject("ledger_id", UUID.class), rs.getString("period_from"), rs.getString("period_to"),
-                rs.getInt("processed_periods"), rs.getInt("total_periods")) : null);
+                rs.getInt("processed_periods"), rs.getInt("total_periods")) : null, ledgerId);
         if (job == null) {
             return false;
         }
-        attemptedJob.set(job.id());
-        jdbc.queryForObject("select id from ledger where id = ? for update", UUID.class, job.ledgerId());
+        attemptedJob.set(job);
         PeriodState source = jdbc.query("""
                 select id, period_code from accounting_period
                 where ledger_id = ? and (?::varchar is null or period_code >= ?)
@@ -151,17 +168,21 @@ public class JdbcBalanceRebuildRepository implements BalanceRebuildRepository {
     @Override
     @Transactional
     public void failRunningJob() {
-        UUID jobId = attemptedJob.get();
+        JobState job = attemptedJob.get();
         attemptedJob.remove();
-        if (jobId == null) {
+        if (job == null) {
             return;
         }
-        jdbc.update("""
+        lockLedger(job.ledgerId());
+        int failed = jdbc.update("""
                 update balance_rebuild_job set status = 'FAILED', completed_at = now(),
                     last_error_code = 'BALANCE_REBUILD_FAILED',
                     last_error_message = 'Balance rebuild worker failed'
                 where id = ? and status in ('RUNNING', 'QUEUED')
-                """, jobId);
+                """, job.id());
+        if (failed == 0) {
+            return;
+        }
         jdbc.update("""
                 update balance_projection_state s set status = 'FAILED',
                     last_error_code = 'BALANCE_REBUILD_FAILED',
@@ -170,7 +191,7 @@ public class JdbcBalanceRebuildRepository implements BalanceRebuildRepository {
                 where j.id = ? and j.status = 'FAILED' and s.ledger_id = j.ledger_id
                   and p.ledger_id = s.ledger_id and p.id = s.period_id
                   and (j.period_from is null or p.period_code >= j.period_from)
-                """, jobId);
+                """, job.id());
     }
 
     private record JobState(UUID id, UUID ledgerId, String periodFrom, String periodTo,

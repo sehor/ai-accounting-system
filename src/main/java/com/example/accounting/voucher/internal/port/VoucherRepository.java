@@ -11,6 +11,9 @@ import java.util.Set;
 import java.util.UUID;
 
 public interface VoucherRepository {
+    /** Serialize ledger commands before period, number, idempotency or voucher locks; held to transaction end. */
+    void lockLedger(UUID ledgerId);
+
 
     boolean reserveIdempotency(UUID ledgerId, UUID actorId, String key, String requestHash, UUID voucherId);
 

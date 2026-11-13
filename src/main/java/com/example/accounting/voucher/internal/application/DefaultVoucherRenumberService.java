@@ -59,6 +59,8 @@ public class DefaultVoucherRenumberService implements VoucherRenumberService {
         }
         String key = idempotencyKey.trim();
         String requestHash = hash(serialize(request));
+        repository.lockLedger(ledgerId);
+        authorize(actorId, ledgerId);
         repository.lockOperation(actorId, ledgerId, key);
         var previous = repository.operation(actorId, ledgerId, key);
         if (previous.isPresent()) {
@@ -67,8 +69,7 @@ public class DefaultVoucherRenumberService implements VoucherRenumberService {
             }
             return readResult(previous.get().resultJson());
         }
-        // Ledger first coordinates with balance rebuilds, then period -> number as in voucher creation.
-        repository.lockLedger(ledgerId);
+        // The ledger command lock is already held before operation, period and number locks.
         requireOpen(ledgerId, request.periodId(), true);
         repository.lockNumbers(ledgerId, request.periodId());
         List<Row> rows = repository.rows(ledgerId, request.periodId(), true);

@@ -504,7 +504,7 @@ public class JdbcLedgerRepository implements LedgerRepository {
 
     @Override
     public void lockLedger(UUID ledgerId) {
-        jdbc.queryForObject("select id from ledger where id = ? for update", UUID.class, ledgerId);
+        jdbc.queryForObject("select id from ledger where id = ? for no key update", UUID.class, ledgerId);
     }
 
     private LedgerResponses.Ledger mapLedger(java.sql.ResultSet rs) throws java.sql.SQLException {

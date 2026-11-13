@@ -1,0 +1,17 @@
+-------------------------------------------------------------------------------
+Test set: com.example.accounting.reporting.RollingBalanceProjectionIntegrationTest
+-------------------------------------------------------------------------------
+Tests run: 1, Failures: 1, Errors: 0, Skipped: 0, Time elapsed: 19.23 s <<< FAILURE! -- in com.example.accounting.reporting.RollingBalanceProjectionIntegrationTest
+com.example.accounting.reporting.RollingBalanceProjectionIntegrationTest.voucherCommandsWaitForLedgerBeforeTakingPeriodLocks -- Time elapsed: 2.096 s <<< FAILURE!
+org.opentest4j.AssertionFailedError:
+[CREATE must not hold the period while waiting for the ledger]
+expected:
+  null
+ but was:
+  org.springframework.jdbc.UncategorizedSQLException: PreparedStatementCallback; uncategorized SQLException for SQL [select id from accounting_period where ledger_id = ? and id = ? for update]; SQL state [55P03]; error code [0]; 错误: 由于锁超时，取消语句操作
+  在位置：当锁定关系"accounting_period"的元组(0, 1)时
+    at org.springframework.jdbc.core.JdbcTemplate.translateException(JdbcTemplate.java:1550)
+    at org.springframework.jdbc.core.JdbcTemplate.execute(JdbcTemplate.java:689)
+    at org.springframework.jdbc.core.JdbcTemplate.query(JdbcTemplate.java:732)
+    ...(85 remaining lines not displayed - this can be changed with Assertions.setMaxStackTraceElementsDisplayed)
+	at com.example.accounting.reporting.RollingBalanceProjectionIntegrationTest.voucherCommandsWaitForLedgerBeforeTakingPeriodLocks(RollingBalanceProjectionIntegrationTest.java:116)

@@ -79,7 +79,7 @@ public class DefaultVoucherService implements VoucherService, GeneratedVoucherCo
     @Override
     public VoucherResponses.Voucher createGenerated(UUID actorId, UUID ledgerId, VoucherRequests.Create request,
                                                     String idempotencyKey, String sourceType, UUID sourceId) {
-        requireRole(actorId, ledgerId, Set.of(LedgerRole.OWNER, LedgerRole.EDITOR));
+        requireCommandRole(actorId, ledgerId, Set.of(LedgerRole.OWNER, LedgerRole.EDITOR));
         if (sourceType == null || sourceType.isBlank() || sourceId == null) {
             throw problem(422, "VOUCHER_SOURCE_REQUIRED", "Voucher source is required",
                     "Generated vouchers must identify their owning business process");
@@ -104,7 +104,7 @@ public class DefaultVoucherService implements VoucherService, GeneratedVoucherCo
     private VoucherResponses.Voucher create(UUID actorId, UUID ledgerId, VoucherRequests.Create request,
                                              String idempotencyKey, Set<LedgerRole> roles,
                                              String sourceType, UUID sourceId) {
-        requireRole(actorId, ledgerId, roles);
+        requireCommandRole(actorId, ledgerId, roles);
         String key = idempotencyKey == null || idempotencyKey.isBlank() ? null : idempotencyKey.trim();
         UUID voucherId = UUID.randomUUID();
         if (key != null) {
@@ -152,7 +152,7 @@ public class DefaultVoucherService implements VoucherService, GeneratedVoucherCo
     @Override
     public VoucherResponses.Voucher update(UUID actorId, UUID ledgerId, UUID voucherId,
                                            VoucherRequests.Update request) {
-        requireRole(actorId, ledgerId, Set.of(LedgerRole.OWNER, LedgerRole.EDITOR));
+        requireCommandRole(actorId, ledgerId, Set.of(LedgerRole.OWNER, LedgerRole.EDITOR));
         VoucherState state = stateWithVersion(ledgerId, voucherId);
         ensureManual(state);
         VoucherSnapshot before = snapshot(ledgerId, voucherId);
@@ -185,7 +185,7 @@ public class DefaultVoucherService implements VoucherService, GeneratedVoucherCo
     public VoucherResponses.Voucher replaceGenerated(UUID actorId, UUID ledgerId, UUID voucherId,
                                                      VoucherRequests.Update request, String sourceType,
                                                      UUID expectedSourceId, UUID nextSourceId) {
-        requireRole(actorId, ledgerId, Set.of(LedgerRole.OWNER, LedgerRole.EDITOR));
+        requireCommandRole(actorId, ledgerId, Set.of(LedgerRole.OWNER, LedgerRole.EDITOR));
         VoucherState state = stateWithVersion(ledgerId, voucherId);
         if (!state.generated() || !Objects.equals(sourceType, state.sourceType())
                 || !Objects.equals(expectedSourceId, state.sourceId()) || nextSourceId == null) {
@@ -496,7 +496,7 @@ public class DefaultVoucherService implements VoucherService, GeneratedVoucherCo
     }
 
     private VoucherResponses.Voucher validate(UUID actorId, UUID ledgerId, UUID voucherId, Set<LedgerRole> roles) {
-        requireRole(actorId, ledgerId, roles);
+        requireCommandRole(actorId, ledgerId, roles);
         VoucherState state = state(ledgerId, voucherId);
         if (!"DRAFT".equals(state.status())) {
             throw problem(409, "VOUCHER_STATE_INVALID", "Invalid voucher state",
@@ -533,7 +533,7 @@ public class DefaultVoucherService implements VoucherService, GeneratedVoucherCo
     @Transactional
     @Override
     public VoucherResponses.Voucher submit(UUID actorId, UUID ledgerId, UUID voucherId) {
-        requireRole(actorId, ledgerId, Set.of(LedgerRole.OWNER, LedgerRole.EDITOR));
+        requireCommandRole(actorId, ledgerId, Set.of(LedgerRole.OWNER, LedgerRole.EDITOR));
         VoucherState state = state(ledgerId, voucherId);
         ensureManual(state);
         if (!state.approvalRequired() || !"VALIDATED".equals(state.status())) {
@@ -552,7 +552,7 @@ public class DefaultVoucherService implements VoucherService, GeneratedVoucherCo
     @Transactional
     @Override
     public VoucherResponses.Voucher approve(UUID actorId, UUID ledgerId, UUID voucherId, String comment) {
-        requireRole(actorId, ledgerId, Set.of(LedgerRole.OWNER, LedgerRole.REVIEWER));
+        requireCommandRole(actorId, ledgerId, Set.of(LedgerRole.OWNER, LedgerRole.REVIEWER));
         ensureManual(state(ledgerId, voucherId));
         ensureComment(comment);
         VoucherSnapshot before = snapshot(ledgerId, voucherId);
@@ -565,7 +565,7 @@ public class DefaultVoucherService implements VoucherService, GeneratedVoucherCo
     @Transactional
     @Override
     public VoucherResponses.Voucher reject(UUID actorId, UUID ledgerId, UUID voucherId, String comment) {
-        requireRole(actorId, ledgerId, Set.of(LedgerRole.OWNER, LedgerRole.REVIEWER));
+        requireCommandRole(actorId, ledgerId, Set.of(LedgerRole.OWNER, LedgerRole.REVIEWER));
         ensureManual(state(ledgerId, voucherId));
         ensureComment(comment);
         VoucherSnapshot before = snapshot(ledgerId, voucherId);
@@ -592,7 +592,7 @@ public class DefaultVoucherService implements VoucherService, GeneratedVoucherCo
 
     private VoucherResponses.Voucher post(
             UUID actorId, UUID ledgerId, UUID voucherId, Set<LedgerRole> roles, boolean idempotent) {
-        requireRole(actorId, ledgerId, roles);
+        requireCommandRole(actorId, ledgerId, roles);
         VoucherState state = state(ledgerId, voucherId);
         if (idempotent && "POSTED".equals(state.status())) {
             return find(actorId, ledgerId, voucherId);
@@ -621,7 +621,7 @@ public class DefaultVoucherService implements VoucherService, GeneratedVoucherCo
     @Transactional
     @Override
     public void delete(UUID actorId, UUID ledgerId, UUID voucherId) {
-        requireRole(actorId, ledgerId, Set.of(LedgerRole.OWNER, LedgerRole.EDITOR));
+        requireCommandRole(actorId, ledgerId, Set.of(LedgerRole.OWNER, LedgerRole.EDITOR));
         VoucherState state = state(ledgerId, voucherId);
         ensureManual(state);
         deleteVoucher(actorId, ledgerId, voucherId, state, state.version(), null);
@@ -631,7 +631,7 @@ public class DefaultVoucherService implements VoucherService, GeneratedVoucherCo
     @Override
     public void deleteGenerated(UUID actorId, UUID ledgerId, UUID voucherId, String sourceType, UUID sourceId,
                                 long expectedVersion, String reason) {
-        requireRole(actorId, ledgerId, Set.of(LedgerRole.OWNER, LedgerRole.EDITOR));
+        requireCommandRole(actorId, ledgerId, Set.of(LedgerRole.OWNER, LedgerRole.EDITOR));
         VoucherState state = state(ledgerId, voucherId);
         if (!state.generated() || !Objects.equals(sourceType, state.sourceType())
                 || !Objects.equals(sourceId, state.sourceId())) {
@@ -681,7 +681,7 @@ public class DefaultVoucherService implements VoucherService, GeneratedVoucherCo
     @Transactional
     @Override
     public VoucherResponses.Voucher restoreRevision(UUID actorId, UUID ledgerId, UUID voucherId, int revision) {
-        requireRole(actorId, ledgerId, Set.of(LedgerRole.OWNER, LedgerRole.EDITOR));
+        requireCommandRole(actorId, ledgerId, Set.of(LedgerRole.OWNER, LedgerRole.EDITOR));
         VoucherState state = state(ledgerId, voucherId);
         ensureManual(state);
         String targetData = vouchers.findRevisionData(ledgerId, voucherId, revision).orElseThrow(() ->
@@ -978,6 +978,12 @@ public class DefaultVoucherService implements VoucherService, GeneratedVoucherCo
                                 + (code == null ? "" : "：" + code));
             }
         }
+    }
+
+    private void requireCommandRole(UUID actorId, UUID ledgerId, Set<LedgerRole> roles) {
+        requireRole(actorId, ledgerId, roles);
+        vouchers.lockLedger(ledgerId);
+        requireRole(actorId, ledgerId, roles);
     }
 
     private void requireRole(UUID actorId, UUID ledgerId, Set<LedgerRole> roles) {

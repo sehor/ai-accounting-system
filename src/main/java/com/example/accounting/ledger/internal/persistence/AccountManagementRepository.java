@@ -662,7 +662,7 @@ public class AccountManagementRepository {
     }
 
     public void lockLedger(UUID ledgerId) {
-        jdbc.queryForObject("select id from ledger where id = ? for update", UUID.class, ledgerId);
+        jdbc.queryForObject("select id from ledger where id = ? for no key update", UUID.class, ledgerId);
     }
 
     public List<AccountExchangeService.ImportBlocker> checkReconstructionEligibility(UUID ledgerId) {

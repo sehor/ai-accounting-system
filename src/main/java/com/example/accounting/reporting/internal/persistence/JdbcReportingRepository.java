@@ -499,6 +499,9 @@ public class JdbcReportingRepository implements ReportingRepository {
     @Override
     public ReportResponses.SubLedgerPage subLedgerBook(
             UUID ledgerId, PeriodRange range, UUID accountId, int page, int pageSize) {
+        // Cache state must never be held while waiting on a writer's epoch/FK locks.
+        // SHARE excludes ledger commands but allows concurrent cache readers.
+        jdbc.queryForObject("select id from ledger where id = ? for share", UUID.class, ledgerId);
         String[] account = jdbc.queryForObject("""
                 select code, name, normal_balance from ledger_account where ledger_id = ? and id = ?
                 """, (rs, rowNum) -> new String[]{

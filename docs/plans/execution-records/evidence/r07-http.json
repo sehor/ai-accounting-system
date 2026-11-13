@@ -1,0 +1,140 @@
+{
+  "timestamp": "2026-11-09T12:51:09.505806+00:00",
+  "database": "ai-accounting-test",
+  "isolation": [
+    {
+      "transaction_isolation": "read committed"
+    }
+  ],
+  "fixtures": {
+    "restore_source": "e33a0e4f-2a2e-4a21-80c3-add6cb1a1e33",
+    "restored": "0daa1261-4be9-48cd-ac08-c527096e9984",
+    "zero_transfer": "bd1862d1-0edb-49ab-9910-ae0d5da129e4",
+    "closing_source": "580b9359-0fed-4594-b43d-d952d4931843",
+    "closing_restored": "b44493df-7ada-49c2-a8c8-4df6d6e6cf3d",
+    "opening_profit": "7c1a7569-06ca-4fbc-97e2-e28752d39c91"
+  },
+  "R01_before_post": [],
+  "R01_state_count": [
+    {
+      "n": 12
+    }
+  ],
+  "R01_after_post": [],
+  "R05_plain": [
+    {
+      "groupKey": "2026-09|5601",
+      "amount": "150.00",
+      "dimensionKey": null,
+      "dimensions": [],
+      "currency": null,
+      "periodCode": null,
+      "accountCode": null
+    },
+    {
+      "groupKey": "2026-10|5601",
+      "amount": "190.00",
+      "dimensionKey": null,
+      "dimensions": [],
+      "currency": null,
+      "periodCode": null,
+      "accountCode": null
+    }
+  ],
+  "R05_currency": [
+    {
+      "groupKey": "2026-09|5601|CNY",
+      "amount": "150.00",
+      "dimensionKey": "8341d3be2bc3a037d5da37cdcc3945aa",
+      "dimensions": [],
+      "currency": "CNY",
+      "periodCode": "2026-09",
+      "accountCode": "5601"
+    },
+    {
+      "groupKey": "2026-10|5601|CNY",
+      "amount": "190.00",
+      "dimensionKey": "8341d3be2bc3a037d5da37cdcc3945aa",
+      "dimensions": [],
+      "currency": "CNY",
+      "periodCode": "2026-10",
+      "accountCode": "5601"
+    }
+  ],
+  "R02": {
+    "generated": {
+      "step": "EXPENSE_TRANSFER",
+      "status": "GENERATED",
+      "amount": "100.00",
+      "voucherId": "aae0afd3-c1a3-459c-b207-e6ac92b45b29",
+      "inputFingerprint": "23daa7fc52379ac855cd47c2c01dec1178e034790562b173aeb20e5f063f3f83",
+      "blockers": [],
+      "updatedAt": "2026-11-09T12:51:16.487126Z"
+    },
+    "zero": {
+      "step": "EXPENSE_TRANSFER",
+      "status": "NOT_REQUIRED",
+      "amount": "0.00",
+      "voucherId": null,
+      "inputFingerprint": "26d10a4974f573afeab4079f5f8bc856c6165fa71e8a20d640f9fe5c22a8668d",
+      "blockers": [],
+      "updatedAt": "2026-11-09T12:51:19.807482Z"
+    },
+    "old_voucher": [],
+    "fact_differences": []
+  },
+  "R06": {
+    "period_closing_setting": [
+      {
+        "n": 1
+      }
+    ],
+    "period_closing_step": [
+      {
+        "n": 1
+      }
+    ]
+  },
+  "R06_fact_differences": [],
+  "R06_sources": [
+    {
+      "step_id": "7ace6211-73ef-403d-9626-aa2b9644147d",
+      "voucher_id": "36914371-0312-4175-acc8-5d2b11c2bc69",
+      "source_id": "7ace6211-73ef-403d-9626-aa2b9644147d",
+      "same_period": true,
+      "same_ledger": true
+    }
+  ],
+  "R03": {
+    "step": "YEAR_END_PROFIT_TRANSFER",
+    "status": "GENERATED",
+    "amount": "120.00",
+    "voucherId": "a8a10a8b-046b-4ca5-b04f-e5dff3a78824",
+    "inputFingerprint": "26a20e2105cc39f2e1072ae97a120c2574c00d5b451144e376a2b5b78ca5c0cc",
+    "blockers": [],
+    "updatedAt": "2026-11-09T12:51:28.911701Z"
+  },
+  "R03_fact_differences": [],
+  "R03_profit_net": [
+    {
+      "net": "0.00"
+    }
+  ],
+  "cache_baseline": [
+    {
+      "relname": "sub_ledger_checkpoint_state",
+      "n_live_tup": 0,
+      "bytes": 8192
+    },
+    {
+      "relname": "sub_ledger_checkpoint",
+      "n_live_tup": 0,
+      "bytes": 24576
+    },
+    {
+      "relname": "sub_ledger_checkpoint_epoch",
+      "n_live_tup": 114,
+      "bytes": 57344
+    }
+  ]
+}

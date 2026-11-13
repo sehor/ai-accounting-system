@@ -108,6 +108,7 @@ public interface LedgerRepository {
 
     boolean isSoleActiveOwner(UUID ledgerId, UUID userId);
 
+    /** Hold the ledger NO KEY UPDATE command lock until transaction end, before child records. */
     void lockLedger(UUID ledgerId);
 
     record OpeningTotals(BigDecimal debit, BigDecimal credit) {

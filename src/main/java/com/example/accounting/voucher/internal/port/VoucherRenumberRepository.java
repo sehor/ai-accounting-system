@@ -11,6 +11,7 @@ import java.util.UUID;
 public interface VoucherRenumberRepository {
     Optional<String> periodStatus(UUID ledgerId, UUID periodId, boolean lock);
     List<Row> rows(UUID ledgerId, UUID periodId, boolean lock);
+    /** Acquire the NO KEY UPDATE command lock before operation, period and number locks. */
     void lockLedger(UUID ledgerId);
     void lockNumbers(UUID ledgerId, UUID periodId);
     void lockOperation(UUID actorId, UUID ledgerId, String key);

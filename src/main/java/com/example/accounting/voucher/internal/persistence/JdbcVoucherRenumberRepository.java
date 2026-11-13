@@ -41,9 +41,8 @@ public class JdbcVoucherRenumberRepository implements VoucherRenumberRepository 
 
     @Override
     public void lockLedger(UUID ledgerId) {
-        // Checkpoint invalidation references ledger; acquire this before period locks,
-        // matching balance rebuild workers without excluding ordinary ledger writes.
-        jdbc.queryForObject("select id from ledger where id = ? for key share", UUID.class, ledgerId);
+        // Same command lock as voucher saves and balance workers; acquire before advisory locks.
+        jdbc.queryForObject("select id from ledger where id = ? for no key update", UUID.class, ledgerId);
     }
 
     @Override

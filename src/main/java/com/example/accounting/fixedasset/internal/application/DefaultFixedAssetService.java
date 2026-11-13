@@ -92,7 +92,7 @@ public class DefaultFixedAssetService implements FixedAssetService, FixedAssetDi
     @Transactional
     public FixedAssetResponses.Category createCategory(UUID actorId, UUID ledgerId,
                                                        FixedAssetRequests.CategoryCreate request) {
-        requireRole(actorId, ledgerId, WRITE_ROLES);
+        requireCommandRole(actorId, ledgerId, WRITE_ROLES);
         validateAccounts(actorId, ledgerId, request.assetAccountId(), request.accumulatedDepreciationAccountId(),
                 request.depreciationExpenseAccountId(), request.impairmentAccountId(), request.clearingAccountId(),
                 request.disposalGainAccountId(), request.disposalLossAccountId());
@@ -114,7 +114,7 @@ public class DefaultFixedAssetService implements FixedAssetService, FixedAssetDi
     @Transactional
     public FixedAssetResponses.Category updateCategory(UUID actorId, UUID ledgerId, UUID categoryId,
                                                        FixedAssetRequests.CategoryPatch request) {
-        requireRole(actorId, ledgerId, WRITE_ROLES);
+        requireCommandRole(actorId, ledgerId, WRITE_ROLES);
         CategoryRecord current = categoryRow(ledgerId, categoryId);
         CategoryRecord next = new CategoryRecord(current.id(), current.ledgerId(), current.code(),
                 request.name() == null ? current.name() : request.name().trim(),
@@ -169,7 +169,7 @@ public class DefaultFixedAssetService implements FixedAssetService, FixedAssetDi
     @Override
     @Transactional
     public FixedAssetResponses.Asset createAsset(UUID actorId, UUID ledgerId, FixedAssetRequests.AssetCreate request) {
-        requireRole(actorId, ledgerId, WRITE_ROLES);
+        requireCommandRole(actorId, ledgerId, WRITE_ROLES);
         CategoryRecord category = categoryRow(ledgerId, request.categoryId());
         if (!"ACTIVE".equals(category.status())) {
             throw problem(422, "FIXED_ASSET_CATEGORY_INACTIVE", "Category is inactive", "Choose an active fixed-asset category");
@@ -212,7 +212,7 @@ public class DefaultFixedAssetService implements FixedAssetService, FixedAssetDi
     @Transactional
     public FixedAssetResponses.Asset updateAsset(UUID actorId, UUID ledgerId, UUID assetId,
                                                  FixedAssetRequests.AssetPatch request) {
-        requireRole(actorId, ledgerId, WRITE_ROLES);
+        requireCommandRole(actorId, ledgerId, WRITE_ROLES);
         AssetRecord current = assetRow(ledgerId, assetId);
         if ("DISPOSED".equals(current.status())) {
             throw problem(409, "FIXED_ASSET_DISPOSED", "Disposed asset is locked", "A disposed asset cannot be changed");
@@ -284,7 +284,7 @@ public class DefaultFixedAssetService implements FixedAssetService, FixedAssetDi
     @Override
     @Transactional
     public FixedAssetResponses.Asset copyAsset(UUID actorId, UUID ledgerId, UUID assetId) {
-        requireRole(actorId, ledgerId, WRITE_ROLES);
+        requireCommandRole(actorId, ledgerId, WRITE_ROLES);
         AssetRecord source = assetRow(ledgerId, assetId);
         String code = (source.code() + "-COPY");
         if (code.length() > 64) code = code.substring(0, 64);
@@ -304,7 +304,7 @@ public class DefaultFixedAssetService implements FixedAssetService, FixedAssetDi
     @Override
     @Transactional
     public void deleteAsset(UUID actorId, UUID ledgerId, UUID assetId) {
-        requireRole(actorId, ledgerId, WRITE_ROLES);
+        requireCommandRole(actorId, ledgerId, WRITE_ROLES);
         assetRow(ledgerId, assetId);
         if (assets.hasAssetUsage(ledgerId, assetId)) {
             throw problem(409, "FIXED_ASSET_IN_USE", "Asset cannot be deleted", "Use disposal for an asset with accounting history");
@@ -357,7 +357,7 @@ public class DefaultFixedAssetService implements FixedAssetService, FixedAssetDi
     @Transactional
     public FixedAssetResponses.DepreciationRun generateDepreciation(UUID actorId, UUID ledgerId,
                                                                      FixedAssetRequests.DepreciationAction request) {
-        requireRole(actorId, ledgerId, WRITE_ROLES);
+        requireCommandRole(actorId, ledgerId, WRITE_ROLES);
         return generate(actorId, ledgerId, request.periodId(), request.reason(), null, 0, null);
     }
 
@@ -365,11 +365,10 @@ public class DefaultFixedAssetService implements FixedAssetService, FixedAssetDi
     @Transactional
     public FixedAssetResponses.DepreciationRun regenerateDepreciation(UUID actorId, UUID ledgerId,
                                                                        FixedAssetRequests.DepreciationAction request) {
-        requireRole(actorId, ledgerId, WRITE_ROLES);
+        requireCommandRole(actorId, ledgerId, WRITE_ROLES);
         if (request.reason() == null || request.reason().isBlank()) {
             throw problem(422, "FIXED_ASSET_REGENERATION_REASON_REQUIRED", "Regeneration reason is required", "Enter a reason before regenerating");
         }
-        assets.lockLedger(ledgerId);
         RunRecord current = assets.currentRun(ledgerId, request.periodId(), "MONTH_END").orElseThrow(() ->
                 problem(409, "FIXED_ASSET_RUN_NOT_FOUND", "No depreciation run to regenerate", "Generate the period depreciation first"));
         VoucherResponses.Voucher currentVoucher = vouchers.find(actorId, ledgerId, current.voucherId());
@@ -394,7 +393,7 @@ public class DefaultFixedAssetService implements FixedAssetService, FixedAssetDi
     @Transactional
     public FixedAssetResponses.Disposal disposeAsset(UUID actorId, UUID ledgerId, UUID assetId,
                                                      FixedAssetRequests.Disposal request) {
-        requireRole(actorId, ledgerId, WRITE_ROLES);
+        requireCommandRole(actorId, ledgerId, WRITE_ROLES);
         AssetRecord row = assetRow(ledgerId, assetId);
         if ("DISPOSED".equals(row.status()) || assets.hasDisposal(ledgerId, assetId)) {
             throw problem(409, "FIXED_ASSET_ALREADY_DISPOSED", "Asset is already disposed", "An asset can only be disposed once");
@@ -465,12 +464,11 @@ public class DefaultFixedAssetService implements FixedAssetService, FixedAssetDi
     @Transactional
     public FixedAssetResponses.Asset cancelDisposal(UUID actorId, UUID ledgerId, UUID assetId,
                                                     long expectedVersion, String reason) {
-        requireRole(actorId, ledgerId, WRITE_ROLES);
+        requireCommandRole(actorId, ledgerId, WRITE_ROLES);
         if (reason == null || reason.isBlank()) {
             throw problem(422, "FIXED_ASSET_DISPOSAL_CANCELLATION_REASON_REQUIRED",
                     "Cancellation reason is required", "Enter a reason before cancelling the disposal");
         }
-        assets.lockLedger(ledgerId);
         AssetRecord row = assetRow(ledgerId, assetId);
         FixedAssetRepository.ActiveDisposalRecord disposal = assets.activeDisposal(ledgerId, assetId)
                 .orElseThrow(this::disposalIntegrityProblem);
@@ -567,12 +565,11 @@ public class DefaultFixedAssetService implements FixedAssetService, FixedAssetDi
     @Transactional
     public FixedAssetResponses.DepreciationRun cancelDepreciation(UUID actorId, UUID ledgerId, UUID runId,
                                                                   String reason) {
-        requireRole(actorId, ledgerId, WRITE_ROLES);
+        requireCommandRole(actorId, ledgerId, WRITE_ROLES);
         if (reason == null || reason.isBlank()) {
             throw problem(422, "FIXED_ASSET_DEPRECIATION_CANCELLATION_REASON_REQUIRED",
                     "Cancellation reason is required", "Enter a reason before cancelling depreciation");
         }
-        assets.lockLedger(ledgerId);
         RunRecord run = assets.findRun(ledgerId, runId)
                 .orElseThrow(() -> problem(404, "FIXED_ASSET_RUN_NOT_FOUND", "Depreciation run not found",
                         "The depreciation run is not available to this ledger"));
@@ -680,7 +677,7 @@ public class DefaultFixedAssetService implements FixedAssetService, FixedAssetDi
     @Override
     @Transactional
     public FixedAssetResponses.ImportResult importAssets(UUID actorId, UUID ledgerId, MultipartFile file) {
-        requireRole(actorId, ledgerId, WRITE_ROLES);
+        requireCommandRole(actorId, ledgerId, WRITE_ROLES);
         if (file == null || file.isEmpty() || file.getSize() > 10L * 1024 * 1024) {
             throw problem(413, "FIXED_ASSET_IMPORT_TOO_LARGE", "Import file is too large", "Use a non-empty .xlsx file up to 10 MiB");
         }
@@ -1078,6 +1075,12 @@ public class DefaultFixedAssetService implements FixedAssetService, FixedAssetDi
         try { return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(value.getBytes(StandardCharsets.UTF_8))); }
         catch (Exception exception) { throw problem(500, "FIXED_ASSET_FINGERPRINT_FAILED", "Depreciation fingerprint failed", "The depreciation input could not be fingerprinted"); }
     }
+    private void requireCommandRole(UUID actorId, UUID ledgerId, Set<LedgerRole> roles) {
+        requireRole(actorId, ledgerId, roles);
+        assets.lockLedger(ledgerId);
+        requireRole(actorId, ledgerId, roles);
+    }
+
     private void requireRole(UUID actorId, UUID ledgerId, Set<LedgerRole> roles) { if (!roles.contains(ledgerAccess.requireMembership(actorId, ledgerId))) throw problem(403, "INSUFFICIENT_LEDGER_ROLE", "Insufficient ledger role", "The current user cannot perform this operation"); }
     private ApiProblemException problem(int status, String code, String title, String detail) { return new ApiProblemException(status, code, title, detail, false); }
     private FixedAssetResponses.Category category(CategoryRecord row) { return new FixedAssetResponses.Category(row.id(), row.ledgerId(), row.code(), row.name(), row.usefulLifeMonths(), row.residualRate(), row.assetAccountId(), row.accumulatedDepreciationAccountId(), row.depreciationExpenseAccountId(), row.impairmentAccountId(), row.clearingAccountId(), row.disposalGainAccountId(), row.disposalLossAccountId(), row.status(), row.version()); }
