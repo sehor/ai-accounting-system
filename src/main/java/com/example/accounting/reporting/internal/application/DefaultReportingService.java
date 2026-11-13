@@ -8,6 +8,7 @@ import com.example.accounting.ledger.formula.ReportFormulaDefinition.AccountRefe
 import com.example.accounting.ledger.formula.ReportFormulaDefinition.CashFlowItemAmountExpression;
 import com.example.accounting.ledger.internal.port.ReportFormulaRepository;
 import com.example.accounting.reporting.FinanceQueryRequests;
+import com.example.accounting.reporting.BalanceReadMetadata;
 import com.example.accounting.reporting.DimensionLedgerRequests;
 import com.example.accounting.reporting.ReportResponses;
 import com.example.accounting.reporting.StatutoryReportResponses;
@@ -37,8 +38,14 @@ import java.time.temporal.ChronoUnit;
 import java.util.stream.Collectors;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.annotation.Isolation;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.beans.factory.annotation.Autowired;
 
+/**
+ * Pure reports read committed data in their own snapshot, even inside a command transaction.
+ * Cache-writing sub-ledgers retain their ledger-lock transaction instead.
+ */
 @Service
 public class DefaultReportingService implements ReportingService {
 
@@ -72,20 +79,20 @@ public class DefaultReportingService implements ReportingService {
     }
 
     @Override
-    @Transactional(readOnly = true)
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ, propagation = Propagation.REQUIRES_NEW)
     public List<ReportResponses.TrialBalanceLine> trialBalance(UUID actorId, UUID ledgerId, String periodCode) {
         return trialBalance(actorId, ledgerId, PeriodRange.single(periodCode), false);
     }
 
     @Override
-    @Transactional(readOnly = true)
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ, propagation = Propagation.REQUIRES_NEW)
     public List<ReportResponses.TrialBalanceLine> trialBalance(
             UUID actorId, UUID ledgerId, String periodCode, boolean includeParents) {
         return trialBalance(actorId, ledgerId, PeriodRange.single(periodCode), includeParents);
     }
 
     @Override
-    @Transactional(readOnly = true)
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ, propagation = Propagation.REQUIRES_NEW)
     public List<ReportResponses.TrialBalanceLine> trialBalance(
             UUID actorId, UUID ledgerId, PeriodRange range, boolean includeParents) {
         requireView(actorId, ledgerId);
@@ -94,13 +101,13 @@ public class DefaultReportingService implements ReportingService {
     }
 
     @Override
-    @Transactional(readOnly = true)
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ, propagation = Propagation.REQUIRES_NEW)
     public ReportResponses.Statement balanceSheet(UUID actorId, UUID ledgerId, String periodCode) {
         return balanceSheet(actorId, ledgerId, PeriodRange.single(periodCode));
     }
 
     @Override
-    @Transactional(readOnly = true)
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ, propagation = Propagation.REQUIRES_NEW)
     public ReportResponses.Statement balanceSheet(UUID actorId, UUID ledgerId, PeriodRange range) {
         requireView(actorId, ledgerId);
         validateRange(ledgerId, range);
@@ -108,13 +115,13 @@ public class DefaultReportingService implements ReportingService {
     }
 
     @Override
-    @Transactional(readOnly = true)
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ, propagation = Propagation.REQUIRES_NEW)
     public ReportResponses.Statement incomeStatement(UUID actorId, UUID ledgerId, String periodCode) {
         return incomeStatement(actorId, ledgerId, PeriodRange.single(periodCode));
     }
 
     @Override
-    @Transactional(readOnly = true)
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ, propagation = Propagation.REQUIRES_NEW)
     public ReportResponses.Statement incomeStatement(UUID actorId, UUID ledgerId, PeriodRange range) {
         requireView(actorId, ledgerId);
         validateRange(ledgerId, range);
@@ -163,14 +170,14 @@ public class DefaultReportingService implements ReportingService {
     }
 
     @Override
-    @Transactional(readOnly = true)
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ, propagation = Propagation.REQUIRES_NEW)
     public StatutoryReportResponses.Statement statutoryStatement(
             UUID actorId, UUID ledgerId, String reportType, String periodCode) {
         return statutoryStatement(actorId, ledgerId, reportType, periodCode, null);
     }
 
     @Override
-    @Transactional(readOnly = true)
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ, propagation = Propagation.REQUIRES_NEW)
     public StatutoryReportResponses.Statement statutoryStatement(
             UUID actorId, UUID ledgerId, String reportType, String periodCode, String requestedCashFlowSource) {
         requireView(actorId, ledgerId);
@@ -557,21 +564,21 @@ public class DefaultReportingService implements ReportingService {
     }
 
     @Override
-    @Transactional(readOnly = true)
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ, propagation = Propagation.REQUIRES_NEW)
     public List<ReportResponses.LedgerLine> generalLedger(UUID actorId, UUID ledgerId, String periodCode) {
         requireView(actorId, ledgerId);
         return reports.ledgerLines(ledgerId, periodCode);
     }
 
     @Override
-    @Transactional(readOnly = true)
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ, propagation = Propagation.REQUIRES_NEW)
     public List<ReportResponses.LedgerLine> subLedger(UUID actorId, UUID ledgerId, String periodCode) {
         requireView(actorId, ledgerId);
         return reports.ledgerLines(ledgerId, periodCode);
     }
 
     @Override
-    @Transactional(readOnly = true)
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ, propagation = Propagation.REQUIRES_NEW)
     public ReportResponses.GeneralLedgerPage generalLedgerBook(
             UUID actorId, UUID ledgerId, String periodCode, int page, int pageSize) {
         requireView(actorId, ledgerId);
@@ -581,7 +588,7 @@ public class DefaultReportingService implements ReportingService {
     }
 
     @Override
-    @Transactional(readOnly = true)
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ, propagation = Propagation.REQUIRES_NEW)
     public ReportResponses.GeneralLedgerPage generalLedgerBook(
             UUID actorId, UUID ledgerId, PeriodRange range, int page, int pageSize) {
         requireView(actorId, ledgerId);
@@ -635,7 +642,7 @@ public class DefaultReportingService implements ReportingService {
     }
 
     @Override
-    @Transactional(readOnly = true)
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ, propagation = Propagation.REQUIRES_NEW)
     public List<ReportResponses.FinanceQueryLine> financeQuery(UUID actorId, UUID ledgerId,
                                                                FinanceQueryRequests.Query request) {
         requireView(actorId, ledgerId);
@@ -894,7 +901,7 @@ public class DefaultReportingService implements ReportingService {
     }
 
     @Override
-    @Transactional(readOnly = true)
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ, propagation = Propagation.REQUIRES_NEW)
     public ReportResponses.DimensionLedgerPage dimensionLedger(
             UUID actorId, UUID ledgerId, DimensionLedgerRequests.Query request) {
         requireView(actorId, ledgerId);
@@ -1012,6 +1019,8 @@ public class DefaultReportingService implements ReportingService {
     }
 
     private void requireView(UUID actorId, UUID ledgerId) {
+        // Also starts metadata collection for non-HTTP callers reusing this thread.
+        BalanceReadMetadata.clear();
         if (!VIEW_ROLES.contains(ledgerAccess.requireMembership(actorId, ledgerId))) {
             throw problem(403, "INSUFFICIENT_LEDGER_ROLE", "Insufficient ledger role",
                     "The current user cannot view reports");

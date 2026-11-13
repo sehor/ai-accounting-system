@@ -1,0 +1,13 @@
+Re-extracting code files in . (no LLM needed)...
+  AST extraction: 100/187 uncached files (53%) [6 workers]
+  AST extraction: 187/187 uncached files (100%) [6 workers]
+  warning: 67 .sql file(s) contributed nothing to the graph because a dependency is missing: tree_sitter_sql not installed. Install it with: pip install "graphifyy[sql]" (#1745)
+  warning: 12 file(s) had syntax errors and may be partially extracted: frontend/src/pages/AccountsPage.test.tsx (first error at line 1, no symbols extracted), frontend/src/pages/AccountsTab.test.tsx (first error at line 13, 1 symbol(s) extracted), frontend/src/pages/AdminPage.test.tsx (first error at line 1, no symbols extracted), frontend/src/pages/AuditPage.test.tsx (first error at line 9, 2 symbol(s) extracted), frontend/src/pages/BooksPage.test.tsx (first error at line 1, 1 symbol(s) extracted) (+7 more)
+[graphify watch] community set changed since labeling (258 saved labels, 260 communities now; renamed 115 community(ies) by their hub). Run `graphify label` to refresh names with the LLM.
+[graphify] backed up curated graph (4 files) -> 2026-11-13/
+Graph has 5381 nodes (above 5000 limit). Building aggregated community view...
+graph.html written (aggregated: 260 community nodes, 1208 cross-community edges)
+Tip: run with --obsidian for full node-level detail.
+[graphify watch] Rebuilt: 5381 nodes, 16990 edges, 260 communities
+[graphify watch] graph.json, graph.html and GRAPH_REPORT.md updated in graphify-out
+Code graph updated. For doc/paper/image changes run /graphify --update in your AI assistant.

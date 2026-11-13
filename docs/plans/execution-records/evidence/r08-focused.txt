@@ -1,0 +1,135 @@
+14:28:31.343 [main] INFO org.springframework.test.context.support.AnnotationConfigContextLoaderUtils -- Could not detect default configuration classes for test class [com.example.accounting.reporting.QuerySnapshotIntegrationTest]: QuerySnapshotIntegrationTest does not declare any static, non-private, non-final, nested classes annotated with @Configuration.
+14:28:31.619 [main] INFO org.springframework.boot.test.context.SpringBootTestContextBootstrapper -- Found @SpringBootConfiguration com.example.accounting.AccountingApplication for test class com.example.accounting.reporting.QuerySnapshotIntegrationTest
+14:28:31.745 [main] INFO org.springframework.test.context.support.AnnotationConfigContextLoaderUtils -- Could not detect default configuration classes for test class [com.example.accounting.reporting.QuerySnapshotIntegrationTest]: QuerySnapshotIntegrationTest does not declare any static, non-private, non-final, nested classes annotated with @Configuration.
+14:28:31.747 [main] INFO org.springframework.boot.test.context.SpringBootTestContextBootstrapper -- Found @SpringBootConfiguration com.example.accounting.AccountingApplication for test class com.example.accounting.reporting.QuerySnapshotIntegrationTest
+14:28:31.825 [main] INFO org.springframework.boot.devtools.restart.RestartApplicationListener -- Restart disabled due to context in which it is running
+
+  .   ____          _            __ _ _
+ /\\ / ___'_ __ _ _(_)_ __  __ _ \ \ \ \
+( ( )\___ | '_ | '_| | '_ \/ _` | \ \ \ \
+ \\/  ___)| |_)| | | | | || (_| |  ) ) ) )
+  '  |____| .__|_| |_|_| |_\__, | / / / /
+ =========|_|==============|___/=/_/_/_/
+
+ :: Spring Boot ::                (v4.1.0)
+
+2026-11-13T14:28:40.594+08:00  INFO 25388 --- [accounting] [           main] c.e.a.r.QuerySnapshotIntegrationTest     : Starting QuerySnapshotIntegrationTest using Java 21 with PID 25388 (started by pzr in E:\projects\ai-accouting-system)
+2026-11-13T14:28:40.596+08:00  INFO 25388 --- [accounting] [           main] c.e.a.r.QuerySnapshotIntegrationTest     : The following 1 profile is active: "local"
+2026-11-13T14:28:42.217+08:00  INFO 25388 --- [accounting] [           main] .s.d.r.c.RepositoryConfigurationDelegate : Bootstrapping Spring Data JPA repositories in DEFAULT mode.
+2026-11-13T14:28:42.274+08:00  INFO 25388 --- [accounting] [           main] .s.d.r.c.RepositoryConfigurationDelegate : Finished Spring Data repository scanning in 45 ms. Found 0 JPA repository interfaces.
+2026-11-13T14:28:43.021+08:00  WARN 25388 --- [accounting] [           main] trationDelegate$BeanPostProcessorChecker : Bean 'org.springframework.ai.mcp.server.common.autoconfigure.annotations.McpServerAnnotationScannerAutoConfiguration' of type [org.springframework.ai.mcp.server.common.autoconfigure.annotations.McpServerAnnotationScannerAutoConfiguration] is not eligible for getting processed by all BeanPostProcessors (for example: not eligible for auto-proxying). Is this bean getting eagerly injected/applied to a currently created BeanPostProcessor [serverAnnotatedMethodBeanPostProcessor]? Check the corresponding BeanPostProcessor declaration and its dependencies/advisors. If this bean does not have to be post-processed, declare it with ROLE_INFRASTRUCTURE.
+2026-11-13T14:28:43.029+08:00  WARN 25388 --- [accounting] [           main] trationDelegate$BeanPostProcessorChecker : Bean 'serverAnnotatedBeanRegistry' of type [org.springframework.ai.mcp.server.common.autoconfigure.annotations.McpServerAnnotationScannerAutoConfiguration$ServerMcpAnnotatedBeans] is not eligible for getting processed by all BeanPostProcessors (for example: not eligible for auto-proxying). Is this bean getting eagerly injected/applied to a currently created BeanPostProcessor [serverAnnotatedMethodBeanPostProcessor]? Check the corresponding BeanPostProcessor declaration and its dependencies/advisors. If this bean does not have to be post-processed, declare it with ROLE_INFRASTRUCTURE.
+2026-11-13T14:28:43.044+08:00  WARN 25388 --- [accounting] [           main] trationDelegate$BeanPostProcessorChecker : Bean 'stringOrNumberMigrationVersionConverter' of type [org.springframework.boot.flyway.autoconfigure.FlywayAutoConfiguration$StringOrNumberToMigrationVersionConverter] is not eligible for getting processed by all BeanPostProcessors (for example: not eligible for auto-proxying). Is this bean getting eagerly injected/applied to a currently created BeanPostProcessor [serverAnnotatedMethodBeanPostProcessor]? Check the corresponding BeanPostProcessor declaration and its dependencies/advisors. If this bean does not have to be post-processed, declare it with ROLE_INFRASTRUCTURE.
+2026-11-13T14:28:43.048+08:00  WARN 25388 --- [accounting] [           main] trationDelegate$BeanPostProcessorChecker : Bean 'spring.ai.mcp.server.annotation-scanner-org.springframework.ai.mcp.server.common.autoconfigure.annotations.McpServerAnnotationScannerProperties' of type [org.springframework.ai.mcp.server.common.autoconfigure.annotations.McpServerAnnotationScannerProperties] is not eligible for getting processed by all BeanPostProcessors (for example: not eligible for auto-proxying). Is this bean getting eagerly injected/applied to a currently created BeanPostProcessor [serverAnnotatedMethodBeanPostProcessor]? Check the corresponding BeanPostProcessor declaration and its dependencies/advisors. If this bean does not have to be post-processed, declare it with ROLE_INFRASTRUCTURE.
+2026-11-13T14:28:43.539+08:00  INFO 25388 --- [accounting] [           main] com.zaxxer.hikari.HikariDataSource       : HikariPool-1 - Starting...
+2026-11-13T14:28:43.708+08:00  INFO 25388 --- [accounting] [           main] com.zaxxer.hikari.pool.HikariPool        : HikariPool-1 - Added connection org.postgresql.jdbc.PgConnection@40c6d1ef
+2026-11-13T14:28:43.710+08:00  INFO 25388 --- [accounting] [           main] com.zaxxer.hikari.HikariDataSource       : HikariPool-1 - Start completed.
+2026-11-13T14:28:43.737+08:00  INFO 25388 --- [accounting] [           main] org.flywaydb.core.FlywayExecutor         : Database: jdbc:postgresql://localhost:5432/ai-accounting-test (PostgreSQL 16.10)
+2026-11-13T14:28:43.812+08:00  INFO 25388 --- [accounting] [           main] o.f.c.i.s.JdbcTableSchemaHistory         : Creating Schema History table "test_fa3f2ad90724477a8aa087713365fbef"."flyway_schema_history" ...
+2026-11-13T14:28:44.041+08:00  INFO 25388 --- [accounting] [           main] o.f.core.internal.command.DbMigrate      : Current version of schema "test_fa3f2ad90724477a8aa087713365fbef": << Empty Schema >>
+2026-11-13T14:28:44.054+08:00  INFO 25388 --- [accounting] [           main] o.f.core.internal.command.DbMigrate      : Migrating schema "test_fa3f2ad90724477a8aa087713365fbef" to version "1 - baseline"
+2026-11-13T14:28:44.059+08:00  INFO 25388 --- [accounting] [           main] o.f.c.i.s.DefaultSqlScriptExecutor       : +----------+
+| ?column? |
++----------+
+| 1        |
++----------+
+
+2026-11-13T14:28:44.097+08:00  INFO 25388 --- [accounting] [           main] o.f.core.internal.command.DbMigrate      : Migrating schema "test_fa3f2ad90724477a8aa087713365fbef" to version "2 - identity and ledger"
+2026-11-13T14:28:44.222+08:00  INFO 25388 --- [accounting] [           main] o.f.core.internal.command.DbMigrate      : Migrating schema "test_fa3f2ad90724477a8aa087713365fbef" to version "3 - accounts and periods"
+2026-11-13T14:28:44.313+08:00  INFO 25388 --- [accounting] [           main] o.f.core.internal.command.DbMigrate      : Migrating schema "test_fa3f2ad90724477a8aa087713365fbef" to version "4 - dimensions"
+2026-11-13T14:28:44.411+08:00  INFO 25388 --- [accounting] [           main] o.f.core.internal.command.DbMigrate      : Migrating schema "test_fa3f2ad90724477a8aa087713365fbef" to version "5 - opening balances"
+2026-11-13T14:28:44.489+08:00  INFO 25388 --- [accounting] [           main] o.f.core.internal.command.DbMigrate      : Migrating schema "test_fa3f2ad90724477a8aa087713365fbef" to version "6 - period action audit"
+2026-11-13T14:28:44.541+08:00  INFO 25388 --- [accounting] [           main] o.f.core.internal.command.DbMigrate      : Migrating schema "test_fa3f2ad90724477a8aa087713365fbef" to version "7 - report formula snapshots"
+2026-11-13T14:28:44.596+08:00  INFO 25388 --- [accounting] [           main] o.f.core.internal.command.DbMigrate      : Migrating schema "test_fa3f2ad90724477a8aa087713365fbef" to version "8 - vouchers"
+2026-11-13T14:28:44.769+08:00  INFO 25388 --- [accounting] [           main] o.f.core.internal.command.DbMigrate      : Migrating schema "test_fa3f2ad90724477a8aa087713365fbef" to version "9 - audit revisions"
+2026-11-13T14:28:44.837+08:00  INFO 25388 --- [accounting] [           main] o.f.core.internal.command.DbMigrate      : Migrating schema "test_fa3f2ad90724477a8aa087713365fbef" to version "10 - documents and jobs"
+2026-11-13T14:28:44.996+08:00  INFO 25388 --- [accounting] [           main] o.f.core.internal.command.DbMigrate      : Migrating schema "test_fa3f2ad90724477a8aa087713365fbef" to version "11 - idempotency"
+2026-11-13T14:28:45.024+08:00  INFO 25388 --- [accounting] [           main] o.f.core.internal.command.DbMigrate      : Migrating schema "test_fa3f2ad90724477a8aa087713365fbef" to version "12 - agent tool audit"
+2026-11-13T14:28:45.064+08:00  INFO 25388 --- [accounting] [           main] o.f.core.internal.command.DbMigrate      : Migrating schema "test_fa3f2ad90724477a8aa087713365fbef" to version "13 - voucher reversal uniqueness"
+2026-11-13T14:28:45.084+08:00  INFO 25388 --- [accounting] [           main] o.f.core.internal.command.DbMigrate      : Migrating schema "test_fa3f2ad90724477a8aa087713365fbef" to version "14 - document idempotency"
+2026-11-13T14:28:45.117+08:00  INFO 25388 --- [accounting] [           main] o.f.core.internal.command.DbMigrate      : Migrating schema "test_fa3f2ad90724477a8aa087713365fbef" to version "15 - agent tool audit outcomes"
+2026-11-13T14:28:45.167+08:00  INFO 25388 --- [accounting] [           main] o.f.core.internal.command.DbMigrate      : Migrating schema "test_fa3f2ad90724477a8aa087713365fbef" to version "16 - account management"
+2026-11-13T14:28:45.456+08:00  INFO 25388 --- [accounting] [           main] o.f.core.internal.command.DbMigrate      : Migrating schema "test_fa3f2ad90724477a8aa087713365fbef" to version "17 - account management guards"
+2026-11-13T14:28:45.490+08:00  INFO 25388 --- [accounting] [           main] o.f.core.internal.command.DbMigrate      : Migrating schema "test_fa3f2ad90724477a8aa087713365fbef" to version "18 - continuous account codes"
+2026-11-13T14:28:45.503+08:00  INFO 25388 --- [accounting] [           main] o.f.core.internal.command.DbMigrate      : Migrating schema "test_fa3f2ad90724477a8aa087713365fbef" to version "19 - continuous account code default"
+2026-11-13T14:28:45.511+08:00  INFO 25388 --- [accounting] [           main] o.f.core.internal.command.DbMigrate      : Migrating schema "test_fa3f2ad90724477a8aa087713365fbef" to version "20 - unique local usernames"
+2026-11-13T14:28:45.543+08:00  INFO 25388 --- [accounting] [           main] o.f.core.internal.command.DbMigrate      : Migrating schema "test_fa3f2ad90724477a8aa087713365fbef" to version "21 - user type"
+2026-11-13T14:28:45.557+08:00  INFO 25388 --- [accounting] [           main] o.f.core.internal.command.DbMigrate      : Migrating schema "test_fa3f2ad90724477a8aa087713365fbef" to version "22 - accounting experience"
+2026-11-13T14:28:45.639+08:00  INFO 25388 --- [accounting] [           main] o.f.core.internal.command.DbMigrate      : Migrating schema "test_fa3f2ad90724477a8aa087713365fbef" to version "23 - fixed assets"
+2026-11-13T14:28:46.021+08:00  INFO 25388 --- [accounting] [           main] o.f.core.internal.command.DbMigrate      : Migrating schema "test_fa3f2ad90724477a8aa087713365fbef" to version "24 - allow negative opening balances"
+2026-11-13T14:28:46.031+08:00  INFO 25388 --- [accounting] [           main] o.f.core.internal.command.DbMigrate      : Migrating schema "test_fa3f2ad90724477a8aa087713365fbef" to version "25 - make agent tool audit async"
+2026-11-13T14:28:46.042+08:00  INFO 25388 --- [accounting] [           main] o.f.core.internal.command.DbMigrate      : Migrating schema "test_fa3f2ad90724477a8aa087713365fbef" to version "26 - account balance projection"
+2026-11-13T14:28:46.284+08:00  INFO 25388 --- [accounting] [           main] o.f.core.internal.command.DbMigrate      : Migrating schema "test_fa3f2ad90724477a8aa087713365fbef" to version "27 - balance projection retry state"
+2026-11-13T14:28:46.313+08:00  INFO 25388 --- [accounting] [           main] o.f.core.internal.command.DbMigrate      : Migrating schema "test_fa3f2ad90724477a8aa087713365fbef" to version "28 - balance rebuild audit"
+2026-11-13T14:28:46.384+08:00  INFO 25388 --- [accounting] [           main] o.f.core.internal.command.DbMigrate      : Migrating schema "test_fa3f2ad90724477a8aa087713365fbef" to version "29 - ledger description"
+2026-11-13T14:28:46.427+08:00  INFO 25388 --- [accounting] [           main] o.f.core.internal.command.DbMigrate      : Migrating schema "test_fa3f2ad90724477a8aa087713365fbef" to version "30 - voucher update balance projection"
+2026-11-13T14:28:46.467+08:00  INFO 25388 --- [accounting] [           main] o.f.core.internal.command.DbMigrate      : Migrating schema "test_fa3f2ad90724477a8aa087713365fbef" to version "31 - normalize legacy reversal status"
+2026-11-13T14:28:46.506+08:00  INFO 25388 --- [accounting] [           main] o.f.core.internal.command.DbMigrate      : Migrating schema "test_fa3f2ad90724477a8aa087713365fbef" to version "32 - strong voucher balance consistency"
+2026-11-13T14:28:46.540+08:00  INFO 25388 --- [accounting] [           main] o.f.core.internal.command.DbMigrate      : Migrating schema "test_fa3f2ad90724477a8aa087713365fbef" to version "33 - defer voucher idempotency reference"
+2026-11-13T14:28:46.548+08:00  INFO 25388 --- [accounting] [           main] o.f.core.internal.command.DbMigrate      : Migrating schema "test_fa3f2ad90724477a8aa087713365fbef" to version "34 - remove general accounting experience"
+2026-11-13T14:28:46.559+08:00  INFO 25388 --- [accounting] [           main] o.f.core.internal.command.DbMigrate      : Migrating schema "test_fa3f2ad90724477a8aa087713365fbef" to version "35 - rolling account balance projection"
+2026-11-13T14:28:46.574+08:00  INFO 25388 --- [accounting] [           main] o.f.core.internal.command.DbMigrate      : Migrating schema "test_fa3f2ad90724477a8aa087713365fbef" to version "36 - index accounts by creation time"
+2026-11-13T14:28:46.604+08:00  INFO 25388 --- [accounting] [           main] o.f.core.internal.command.DbMigrate      : Migrating schema "test_fa3f2ad90724477a8aa087713365fbef" to version "37 - preserve negative amount directions"
+2026-11-13T14:28:46.614+08:00  INFO 25388 --- [accounting] [           main] o.f.core.internal.command.DbMigrate      : Migrating schema "test_fa3f2ad90724477a8aa087713365fbef" to version "38 - period closing"
+2026-11-13T14:28:46.717+08:00  INFO 25388 --- [accounting] [           main] o.f.core.internal.command.DbMigrate      : Migrating schema "test_fa3f2ad90724477a8aa087713365fbef" to version "39 - account types and normal balance"
+2026-11-13T14:28:46.731+08:00  INFO 25388 --- [accounting] [           main] o.f.core.internal.command.DbMigrate      : Migrating schema "test_fa3f2ad90724477a8aa087713365fbef" to version "40 - rebuild balance snapshots"
+2026-11-13T14:28:46.745+08:00  INFO 25388 --- [accounting] [           main] o.f.core.internal.command.DbMigrate      : Migrating schema "test_fa3f2ad90724477a8aa087713365fbef" to version "41 - parent accounts sum raw debit credit"
+2026-11-13T14:28:46.757+08:00  INFO 25388 --- [accounting] [           main] o.f.core.internal.command.DbMigrate      : Migrating schema "test_fa3f2ad90724477a8aa087713365fbef" to version "42 - widen voucher number"
+2026-11-13T14:28:46.802+08:00  INFO 25388 --- [accounting] [           main] o.f.core.internal.command.DbMigrate      : Migrating schema "test_fa3f2ad90724477a8aa087713365fbef" to version "43 - operating profit loss projection"
+2026-11-13T14:28:46.852+08:00  INFO 25388 --- [accounting] [           main] o.f.core.internal.command.DbMigrate      : Migrating schema "test_fa3f2ad90724477a8aa087713365fbef" to version "44 - dimension combinations"
+2026-11-13T14:28:47.132+08:00  INFO 25388 --- [accounting] [           main] o.f.core.internal.command.DbMigrate      : Migrating schema "test_fa3f2ad90724477a8aa087713365fbef" to version "45 - allow dimension balance directional totals"
+2026-11-13T14:28:47.141+08:00  INFO 25388 --- [accounting] [           main] o.f.core.internal.command.DbMigrate      : Migrating schema "test_fa3f2ad90724477a8aa087713365fbef" to version "46 - dimension master data lifecycle"
+2026-11-13T14:28:47.149+08:00  INFO 25388 --- [accounting] [           main] o.f.core.internal.command.DbMigrate      : Migrating schema "test_fa3f2ad90724477a8aa087713365fbef" to version "47 - protect legacy opening balance uniqueness"
+2026-11-13T14:28:47.183+08:00  INFO 25388 --- [accounting] [           main] o.f.core.internal.command.DbMigrate      : Migrating schema "test_fa3f2ad90724477a8aa087713365fbef" to version "48 - bridge legacy opening balance writes"
+2026-11-13T14:28:47.217+08:00  INFO 25388 --- [accounting] [           main] o.f.core.internal.command.DbMigrate      : Migrating schema "test_fa3f2ad90724477a8aa087713365fbef" to version "49 - fixed asset disposal lifecycle"
+2026-11-13T14:28:47.253+08:00  INFO 25388 --- [accounting] [           main] o.f.core.internal.command.DbMigrate      : Migrating schema "test_fa3f2ad90724477a8aa087713365fbef" to version "50 - fixed asset cancellation audit"
+2026-11-13T14:28:47.272+08:00  INFO 25388 --- [accounting] [           main] o.f.core.internal.command.DbMigrate      : Migrating schema "test_fa3f2ad90724477a8aa087713365fbef" to version "51 - fixed asset run voucher ownership"
+2026-11-13T14:28:47.298+08:00  INFO 25388 --- [accounting] [           main] o.f.core.internal.command.DbMigrate      : Migrating schema "test_fa3f2ad90724477a8aa087713365fbef" to version "52 - stable standard account mapping"
+2026-11-13T14:28:47.362+08:00  INFO 25388 --- [accounting] [           main] o.f.core.internal.command.DbMigrate      : Migrating schema "test_fa3f2ad90724477a8aa087713365fbef" to version "53 - correct standard account mapping"
+2026-11-13T14:28:47.377+08:00  INFO 25388 --- [accounting] [           main] o.f.core.internal.command.DbMigrate      : Migrating schema "test_fa3f2ad90724477a8aa087713365fbef" to version "54 - enforce standard account key updates"
+2026-11-13T14:28:47.384+08:00  INFO 25388 --- [accounting] [           main] o.f.core.internal.command.DbMigrate      : Migrating schema "test_fa3f2ad90724477a8aa087713365fbef" to version "55 - stage4 backend performance"
+2026-11-13T14:28:47.432+08:00  INFO 25388 --- [accounting] [           main] o.f.core.internal.command.DbMigrate      : Migrating schema "test_fa3f2ad90724477a8aa087713365fbef" to version "56 - audit cursor filter order index"
+2026-11-13T14:28:47.462+08:00  INFO 25388 --- [accounting] [           main] o.f.core.internal.command.DbMigrate      : Migrating schema "test_fa3f2ad90724477a8aa087713365fbef" to version "57 - audit cursor filter matrix indexes"
+2026-11-13T14:28:47.518+08:00  INFO 25388 --- [accounting] [           main] o.f.core.internal.command.DbMigrate      : Migrating schema "test_fa3f2ad90724477a8aa087713365fbef" to version "58 - sub ledger checkpoints"
+2026-11-13T14:28:47.595+08:00  INFO 25388 --- [accounting] [           main] o.f.core.internal.command.DbMigrate      : Migrating schema "test_fa3f2ad90724477a8aa087713365fbef" to version "59 - sub ledger checkpoint epochs"
+2026-11-13T14:28:47.636+08:00  INFO 25388 --- [accounting] [           main] o.f.core.internal.command.DbMigrate      : Migrating schema "test_fa3f2ad90724477a8aa087713365fbef" to version "60 - complete sub ledger checkpoint invalidation"
+2026-11-13T14:28:47.649+08:00  INFO 25388 --- [accounting] [           main] o.f.core.internal.command.DbMigrate      : Migrating schema "test_fa3f2ad90724477a8aa087713365fbef" to version "61 - report formula editor"
+2026-11-13T14:28:47.748+08:00  INFO 25388 --- [accounting] [           main] o.f.core.internal.command.DbMigrate      : Migrating schema "test_fa3f2ad90724477a8aa087713365fbef" to version "62 - cash flow report index"
+2026-11-13T14:28:47.776+08:00  INFO 25388 --- [accounting] [           main] o.f.core.internal.command.DbMigrate      : Migrating schema "test_fa3f2ad90724477a8aa087713365fbef" to version "63 - ledger cash flow check"
+2026-11-13T14:28:47.785+08:00  INFO 25388 --- [accounting] [           main] o.f.core.internal.command.DbMigrate      : Migrating schema "test_fa3f2ad90724477a8aa087713365fbef" to version "64 - backfill missing dimension balances"
+2026-11-13T14:28:47.800+08:00  INFO 25388 --- [accounting] [           main] o.f.core.internal.command.DbMigrate      : Migrating schema "test_fa3f2ad90724477a8aa087713365fbef" to version "65 - normalize voucher numbers"
+2026-11-13T14:28:47.811+08:00  INFO 25388 --- [accounting] [           main] o.f.core.internal.command.DbMigrate      : Migrating schema "test_fa3f2ad90724477a8aa087713365fbef" to version "66 - voucher renumber operations"
+2026-11-13T14:28:47.879+08:00  INFO 25388 --- [accounting] [           main] o.f.core.internal.command.DbMigrate      : Migrating schema "test_fa3f2ad90724477a8aa087713365fbef" to version "67 - account reconstruction and import modes"
+2026-11-13T14:28:47.914+08:00  INFO 25388 --- [accounting] [           main] o.f.c.i.s.DefaultSqlScriptExecutor       : DB: ��ϵ "account_import" �� Լ��"ck_account_import_mode" ������
+2026-11-13T14:28:47.926+08:00  INFO 25388 --- [accounting] [           main] o.f.core.internal.command.DbMigrate      : Successfully applied 67 migrations to schema "test_fa3f2ad90724477a8aa087713365fbef", now at version v67 (execution time 00:03.272s)
+2026-11-13T14:28:48.124+08:00  INFO 25388 --- [accounting] [           main] org.hibernate.orm.jpa                    : HHH008540: Processing PersistenceUnitInfo [name: default]
+2026-11-13T14:28:48.214+08:00  INFO 25388 --- [accounting] [           main] org.hibernate.orm.core                   : HHH000001: Hibernate ORM core version 7.4.1.Final
+2026-11-13T14:28:48.894+08:00  INFO 25388 --- [accounting] [           main] o.s.o.j.p.SpringPersistenceUnitInfo      : No LoadTimeWeaver setup: ignoring JPA class transformer
+2026-11-13T14:28:49.013+08:00  INFO 25388 --- [accounting] [           main] org.hibernate.orm.connections.pooling    : HHH10001005: Database info:
+	Database JDBC URL [jdbc:postgresql://localhost:5432/ai-accounting-test]
+	Database driver: PostgreSQL JDBC Driver
+	Database dialect: PostgreSQLDialect
+	Database version: 16.10
+	Default catalog/schema: ai-accounting-test/test_fa3f2ad90724477a8aa087713365fbef
+	Autocommit mode: undefined/unknown
+	Isolation level: READ_COMMITTED [default READ_COMMITTED]
+	JDBC fetch size: none
+	Pool: DataSourceConnectionProvider
+	Minimum pool size: undefined/unknown
+	Maximum pool size: undefined/unknown
+2026-11-13T14:28:49.796+08:00  INFO 25388 --- [accounting] [           main] org.hibernate.orm.core                   : HHH000489: No JTA platform available (set 'hibernate.transaction.jta.platform' to enable JTA platform integration)
+2026-11-13T14:28:49.855+08:00  INFO 25388 --- [accounting] [           main] j.LocalContainerEntityManagerFactoryBean : Initialized JPA EntityManagerFactory for persistence unit 'default'
+Mockito is currently self-attaching to enable the inline-mock-maker. This will no longer work in future releases of the JDK. Please add Mockito as an agent to your build as described in Mockito's documentation: https://javadoc.io/doc/org.mockito/mockito-core/latest/org.mockito/org/mockito/Mockito.html#0.3
+WARNING: A Java agent has been loaded dynamically (E:\tools\maven\net\bytebuddy\byte-buddy-agent\1.18.10\byte-buddy-agent-1.18.10.jar)
+WARNING: If a serviceability tool is in use, please run with -XX:+EnableDynamicAgentLoading to hide this warning
+WARNING: If a serviceability tool is not in use, please run with -Djdk.instrument.traceUsage for more information
+WARNING: Dynamic loading of agents will be disallowed by default in a future release
+OpenJDK 64-Bit Server VM warning: Sharing is only supported for boot loader classes because bootstrap classpath has been appended
+2026-11-13T14:28:56.901+08:00  INFO 25388 --- [accounting] [           main] .c.a.McpServerStatelessAutoConfiguration : Registered tools: 81
+2026-11-13T14:28:57.106+08:00  WARN 25388 --- [accounting] [           main] m.a.p.r.SyncStatelessMcpResourceProvider : No resource methods found in the provided resource objects: []
+2026-11-13T14:28:57.108+08:00  WARN 25388 --- [accounting] [           main] m.a.p.r.SyncStatelessMcpResourceProvider : No resource methods found in the provided resource objects: []
+2026-11-13T14:28:57.110+08:00  WARN 25388 --- [accounting] [           main] a.m.a.p.p.SyncStatelessMcpPromptProvider : No prompt methods found in the provided prompt objects: []
+2026-11-13T14:28:57.121+08:00  WARN 25388 --- [accounting] [           main] m.a.p.c.SyncStatelessMcpCompleteProvider : No complete methods found in the provided complete objects: []
+2026-11-13T14:28:57.621+08:00  INFO 25388 --- [accounting] [           main] o.s.b.a.e.web.EndpointLinksResolver      : Exposing 3 endpoints beneath base path '/actuator'
+2026-11-13T14:28:57.721+08:00  INFO 25388 --- [accounting] [           main] c.e.a.r.QuerySnapshotIntegrationTest     : Started QuerySnapshotIntegrationTest in 25.908 seconds (process running for 29.664)
+2026-11-13T14:28:57.893+08:00  WARN 25388 --- [accounting] [           main] o.s.core.events.SpringDocAppInitializer  : SpringDoc /v1/openapi.json endpoint is enabled by default. To disable it in production, set the property 'springdoc.api-docs.enabled=false'
