@@ -11,7 +11,10 @@ public class DimensionBalanceSnapshotRebuilder {
     private static final String REBUILD_SQL = """
             with recursive input as (
                 select cast(? as uuid) ledger_id, cast(? as uuid) source_period_id,
-                    cast(? as uuid) through_period_id
+                    cast(? as uuid) through_period_id, cast(? as jsonb) scope
+            ), scope_keys as materialized (
+                select key.* from input i,
+                    jsonb_to_recordset(i.scope) as key(account_id uuid, combination_id uuid, currency text)
             ), source_period as (
                 select p.ledger_id, p.period_code source_period_code, through.period_code through_period_code
                 from accounting_period p
@@ -31,11 +34,12 @@ public class DimensionBalanceSnapshotRebuilder {
                 join source_period source on source.ledger_id = p.ledger_id
                 where p.period_code < source.source_period_code
                 order by p.period_code desc limit 1
-            ), leaf_accounts as (
+            ) %s, leaf_accounts as (
                 select a.id account_id
-                from ledger_account a
+                from source_accounts a
                 join input i on i.ledger_id = a.ledger_id
-                where not exists (
+                where (i.scope is null or a.id in (select account_id from scope_keys))
+                  and not exists (
                     select 1 from ledger_account child
                     where child.ledger_id = a.ledger_id and child.parent_id = a.id)
             ), anchor as materialized (
@@ -44,23 +48,30 @@ public class DimensionBalanceSnapshotRebuilder {
                     b.closing_credit_original opening_credit_original,
                     b.closing_debit_base opening_debit_base,
                     b.closing_credit_base opening_credit_base
-                from dimension_period_balance b
+                from source_balances b
                 join input i on i.ledger_id = b.ledger_id
                 join previous_period previous on previous.period_id = b.period_id
+                where i.scope is null or exists (select 1 from scope_keys key
+                    where key.account_id = b.account_id and key.combination_id = b.dimension_combination_id
+                      and key.currency = b.currency)
             ), opening_lines as materialized (
                 select ob.account_id, ob.currency,
                     coalesce(ob.dimension_combination_id, fallback.id) dimension_combination_id,
                     ob.debit_original, ob.credit_original, ob.debit_base, ob.credit_base
-                from opening_balance ob
+                from source_openings ob
                 join input i on i.ledger_id = ob.ledger_id
                 left join lateral (
                     select combination.id
                     from dimension_combination combination
-                    where combination.ledger_id = ob.ledger_id
+                    where ob.dimension_combination_id is null and combination.ledger_id = ob.ledger_id
                       and combination.canonical_key = case when ob.dimension_key = '' then 'v1;'
                           else 'legacy-v1;' || ob.dimension_key end
+                    offset 0
                 ) fallback on ob.dimension_combination_id is null
-                where ob.confirmed and coalesce(ob.dimension_combination_id, fallback.id) is not null
+                where (i.scope is null or exists (select 1 from scope_keys key
+                    where key.account_id = ob.account_id
+                      and key.combination_id = coalesce(ob.dimension_combination_id, fallback.id)
+                      and key.currency = ob.currency)) and ob.confirmed and coalesce(ob.dimension_combination_id, fallback.id) is not null
             ), opening_facts as materialized (
                 select account_id, dimension_combination_id, currency,
                     sum(debit_original) opening_debit_original,
@@ -76,11 +87,11 @@ public class DimensionBalanceSnapshotRebuilder {
                 from voucher v
                 join input i on i.ledger_id = v.ledger_id
                 join periods p on p.period_id = v.period_id
-                join voucher_line vl on vl.ledger_id = v.ledger_id and vl.voucher_id = v.id
+                join source_lines vl on vl.ledger_id = v.ledger_id and vl.voucher_id = v.id
                 left join lateral (
                     select combination.id
                     from dimension_combination combination
-                    where combination.ledger_id = vl.ledger_id
+                    where vl.dimension_combination_id is null and combination.ledger_id = vl.ledger_id
                       and combination.canonical_key = 'v1;' || coalesce((
                           select string_agg(
                               member.dimension_type_id::text || '=' || member.dimension_value_id::text,
@@ -88,8 +99,13 @@ public class DimensionBalanceSnapshotRebuilder {
                           from voucher_line_dimension member
                           where member.ledger_id = vl.ledger_id and member.voucher_line_id = vl.id
                       ), '')
+                    offset 0
                 ) fallback on vl.dimension_combination_id is null
                 where v.status = 'POSTED' and v.deleted_at is null
+                  and (i.scope is null or exists (select 1 from scope_keys key
+                    where key.account_id = vl.account_id
+                      and key.combination_id = coalesce(vl.dimension_combination_id, fallback.id)
+                      and key.currency = vl.currency))
                   and coalesce(vl.dimension_combination_id, fallback.id) is not null
             ), movements as materialized (
                 select period_id, account_id, dimension_combination_id, currency,
@@ -190,7 +206,7 @@ public class DimensionBalanceSnapshotRebuilder {
                or opening_debit_base <> 0 or opening_credit_base <> 0
                or period_debit_base <> 0 or period_credit_base <> 0
                or operating_debit_base <> 0 or operating_credit_base <> 0
-            """;
+            """.formatted(ProjectionScopeSql.sources(true));
 
     private final JdbcTemplate jdbc;
 
@@ -215,6 +231,22 @@ public class DimensionBalanceSnapshotRebuilder {
                   and target.period_code <= (select period_code from accounting_period
                                                where ledger_id = ? and id = ?)
                 """, ledgerId, sourcePeriodId, ledgerId, throughPeriodId);
-        return jdbc.update(REBUILD_SQL, ledgerId, sourcePeriodId, throughPeriodId);
+        return jdbc.update(REBUILD_SQL, ledgerId, sourcePeriodId, throughPeriodId, null);
+    }
+
+    int rebuildLocalKeys(UUID ledgerId, UUID periodId, String scopeJson) {
+        jdbc.update("""
+                with input as (select cast(? as uuid) ledger_id, cast(? as uuid) period_id),
+                keys as (select * from jsonb_to_recordset(cast(? as jsonb))
+                    as key(account_id uuid, combination_id uuid, currency text)),
+                targets as materialized (
+                    select target.row_id from input i cross join keys k
+                    join lateral (select b.ctid row_id from dimension_period_balance b
+                        where b.ledger_id = i.ledger_id and b.period_id = i.period_id
+                          and b.account_id = k.account_id and b.dimension_combination_id = k.combination_id
+                          and b.currency = k.currency offset 0) target on true)
+                delete from dimension_period_balance b using targets where b.ctid = targets.row_id
+                """, ledgerId, periodId, scopeJson);
+        return jdbc.update(REBUILD_SQL, ledgerId, periodId, periodId, scopeJson);
     }
 }

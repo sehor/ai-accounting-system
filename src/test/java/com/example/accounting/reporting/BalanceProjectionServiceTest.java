@@ -33,7 +33,8 @@ class BalanceProjectionServiceTest {
                 ledgerId, periodId, UUID.randomUUID(), 2, BalanceProjectionService.EventType.UPDATE,
                 java.util.List.of(new BalanceProjectionService.Entry(accountId, java.math.BigDecimal.ZERO,
                         java.math.BigDecimal.ZERO, new java.math.BigDecimal("-10.00"),
-                        java.math.BigDecimal.ZERO)));
+                        java.math.BigDecimal.ZERO)),
+                java.util.List.of(new BalanceProjectionService.ScopeKey(accountId, UUID.randomUUID(), "CNY")));
 
         assertThat(event.entries()).singleElement().satisfies(line -> {
             assertThat(line.periodDebit()).isEqualByComparingTo("-10.00");

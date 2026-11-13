@@ -129,6 +129,15 @@ class Stage4BackendPerformanceIntegrationTest {
                 findProjectionRepository();
         int removed = repository.cleanupAppliedEvents(OffsetDateTime.now(), 1000);
 
+        assertThat(jdbc.queryForObject("select count(*) from balance_projection_event where id = ?", Integer.class, safeId))
+                .isEqualTo(1); // February failed, and later periods still need January's scope.
+        jdbc.update("""
+                update balance_projection_state set status = 'READY', last_applied_event_id = ?,
+                    last_enqueued_event_id = greatest(coalesce(last_enqueued_event_id,0), ?)
+                where ledger_id = ? and period_id <> ?
+                """, safeId, safeId, ledger, readyPeriod);
+        removed = repository.cleanupAppliedEvents(OffsetDateTime.now(), 1000);
+
         // Other tests may leave eligible events in the shared integration schema; this assertion
         // deliberately covers the safety boundary instead of assuming it is the only candidate.
         assertThat(removed).isGreaterThanOrEqualTo(1);
@@ -473,15 +482,16 @@ class Stage4BackendPerformanceIntegrationTest {
         List<Long> durations = new ArrayList<>();
         for (int run = 0; run < 10; run++) {
             UUID actor = UUID.randomUUID(), ledger = createLedger(actor); UUID safe = period(ledger, "2026-01");
-            UUID failed = period(ledger, "2026-02"); List<Object[]> rows = new ArrayList<>();
+            UUID failedLedger = createLedger(UUID.randomUUID());
+            UUID failed = period(failedLedger, "2026-02"); List<Object[]> rows = new ArrayList<>();
             for (int i=0;i<1000;i++) rows.add(new Object[] {ledger, safe, UUID.randomUUID()});
             jdbc.batchUpdate("insert into balance_projection_event (ledger_id,period_id,aggregate_type,aggregate_id,aggregate_version,event_type,created_at)"
                     + " values (?,?,'VOUCHER',?,1,'POST',now()-interval '2 days')", rows);
             long max = jdbc.queryForObject("select max(id) from balance_projection_event where ledger_id=? and period_id=?", Long.class, ledger, safe);
-            jdbc.update("update balance_projection_state set last_enqueued_event_id=?,last_applied_event_id=?,status='READY' where ledger_id=? and period_id=?", max,max,ledger,safe);
-            long failedId = event(ledger, failed, UUID.randomUUID()); jdbc.update("update balance_projection_state set last_enqueued_event_id=?,last_applied_event_id=?,status='FAILED' where ledger_id=? and period_id=?", failedId,failedId,ledger,failed);
+            jdbc.update("update balance_projection_state set last_enqueued_event_id=?,last_applied_event_id=?,status='READY' where ledger_id=?", max,max,ledger);
+            long failedId = event(failedLedger, failed, UUID.randomUUID()); jdbc.update("update balance_projection_state set last_enqueued_event_id=?,last_applied_event_id=?,status='FAILED' where ledger_id=? and period_id=?", failedId,failedId,failedLedger,failed);
             long start=System.nanoTime(); int removed=projection.cleanupAppliedEvents(OffsetDateTime.now(),1000); durations.add(System.nanoTime()-start);
-            assertThat(removed).isEqualTo(1000); assertThat(jdbc.queryForObject("select count(*) from balance_projection_event where ledger_id=? and period_id=?",Long.class,ledger,failed)).isEqualTo(1);
+            assertThat(removed).isEqualTo(1000); assertThat(jdbc.queryForObject("select count(*) from balance_projection_event where ledger_id=? and period_id=?",Long.class,failedLedger,failed)).isEqualTo(1);
         }
         Path artifact=Path.of("artifacts","performance","stage4-cleanup-1000.json"); Files.createDirectories(artifact.getParent());
         Files.writeString(artifact,"{\"runs\":10,\"batchSize\":1000,\"p50Ms\":"+percentileNanos(durations,.5)+",\"p95Ms\":"+percentileNanos(durations,.95)+",\"unsafeStatesRetained\":true}");
@@ -813,8 +823,8 @@ class Stage4BackendPerformanceIntegrationTest {
     private long event(UUID ledger, UUID period, UUID aggregate) {
         jdbc.update("""
                 insert into balance_projection_event (
-                    ledger_id, period_id, aggregate_type, aggregate_id, aggregate_version, event_type, created_at)
-                values (?, ?, 'VOUCHER', ?, 1, 'POST', now() - interval '2 days')
+                    ledger_id, period_id, aggregate_type, aggregate_id, aggregate_version, event_type, created_at, scope_mode)
+                values (?, ?, 'OPENING_BALANCE', ?, 1, 'OPENING_CONFIRM', now() - interval '2 days', 'INITIALIZE')
                 """, ledger, period, aggregate);
         return jdbc.queryForObject("select id from balance_projection_event where aggregate_id = ?",
                 Long.class, aggregate);

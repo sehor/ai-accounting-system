@@ -1,0 +1,47 @@
+{
+  "time": "2026-11-13T16:21:48.993907",
+  "ledgerId": "a6778415-a4c0-4a88-9a60-acf964fe46fe",
+  "periodId": "fc8f266b-6a5a-40d0-a8dc-5d5cc3a226cf",
+  "voucherId": "c42ae5bd-d7af-442a-9400-455a816e1b89",
+  "affectedLeafIds": [
+    "3fc3ec1d-7df1-4a52-9af7-b1a7eb24a0a9",
+    "4a3ed6a0-c85d-4da1-a628-9d1e7e2b358e"
+  ],
+  "unrelatedLeafIds": [
+    "8f035979-efd9-4731-85bf-4ad5b6da7668",
+    "0ee51c32-798a-4717-adf8-6aacd2b40eae"
+  ],
+  "samplesMs": [
+    1783.05,
+    1638.77,
+    1665.47,
+    1638.6,
+    1562.59
+  ],
+  "sampleCount": 5,
+  "observedWrites": 960,
+  "unrelatedLeafWrites": 480,
+  "writeCounts": [
+    {
+      "table": "account_period_balance",
+      "operation": "DELETE",
+      "rows": 240
+    },
+    {
+      "table": "account_period_balance",
+      "operation": "INSERT",
+      "rows": 240
+    },
+    {
+      "table": "dimension_period_balance",
+      "operation": "DELETE",
+      "rows": 240
+    },
+    {
+      "table": "dimension_period_balance",
+      "operation": "INSERT",
+      "rows": 240
+    }
+  ],
+  "notes": "Instrumentation overhead included. Five small-fixture samples only; no CPU/SLA claim."
+}

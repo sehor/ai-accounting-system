@@ -1,0 +1,25 @@
+{
+  "time": "2026-11-14T07:29:45.001691",
+  "ledgerId": "1e5b2596-f5dd-43f6-ac2a-fa3a25ae0eb1",
+  "periodId": "4bb78a8a-f946-4274-9e76-7aeedc212e5a",
+  "checks": [
+    "opposite auxiliary balances are not mistaken for zero total",
+    "every source combination clears separately",
+    "opposite target combinations preserved",
+    "retry creates no additional voucher",
+    "changed detailed input marks generated step stale",
+    "regeneration replaces same owned voucher and clears all combinations",
+    "same source and target account is blocked",
+    "year-end clears every profit combination",
+    "retained earnings receives configured dimensions",
+    "year-end retries preserve voucher identity",
+    "zeroing input revokes generated voucher and releases link",
+    "missing target required dimension blocks with identifiable detail",
+    "unconfigured target explicitly summarizes while source keeps detail",
+    "foreign currency blocks without implicit exchange rate",
+    "blocked regeneration retains old source voucher link",
+    "status retains actionable currency blocker after generation",
+    "ordinary and auxiliary projections independently reconcile to posted facts"
+  ],
+  "count": 17
+}

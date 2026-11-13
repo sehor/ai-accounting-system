@@ -1,0 +1,61 @@
+{
+  "time": "2026-11-14T07:16:13.149533",
+  "ledgerId": "0b16776a-fa9e-4008-ac3a-61b98ef58852",
+  "periodId": "3341ea5f-c482-4c23-bc57-e15a4c1d61cf",
+  "voucherId": "5f6a1a61-6a1f-4a3b-8f13-fb658f688974",
+  "affectedLeafIds": [
+    "c9815fef-f5ff-449b-a4da-bd1a0ef5b766",
+    "76321098-5162-44a4-b25e-76e5335e6559"
+  ],
+  "unrelatedLeafIds": [
+    "44860e6c-b565-43ad-93f9-1bc401d27c74",
+    "8db3fcbd-03f7-4ecc-9eb1-4d361a9d48ee"
+  ],
+  "samplesMs": [
+    843.38,
+    848.56,
+    835.74
+  ],
+  "sampleCount": 3,
+  "observedWrites": 144,
+  "unrelatedLeafWrites": 0,
+  "sourcePeriod": "2026-07",
+  "earlierPeriodWrites": 0,
+  "timingBreakdown": [
+    {
+      "saveMs": 34.07,
+      "catchUpWaitMs": 809.31
+    },
+    {
+      "saveMs": 42.15,
+      "catchUpWaitMs": 806.41
+    },
+    {
+      "saveMs": 16.7,
+      "catchUpWaitMs": 819.03
+    }
+  ],
+  "writeCounts": [
+    {
+      "table": "account_period_balance",
+      "operation": "DELETE",
+      "rows": 36
+    },
+    {
+      "table": "account_period_balance",
+      "operation": "INSERT",
+      "rows": 36
+    },
+    {
+      "table": "dimension_period_balance",
+      "operation": "DELETE",
+      "rows": 36
+    },
+    {
+      "table": "dimension_period_balance",
+      "operation": "INSERT",
+      "rows": 36
+    }
+  ],
+  "notes": "Instrumentation overhead included. Five small-fixture samples only; no CPU/SLA claim."
+}

@@ -11,7 +11,10 @@ public class BalanceSnapshotRebuilder {
     private static final String REBUILD_SQL = """
             with recursive input as (
                 select cast(? as uuid) ledger_id, cast(? as uuid) source_period_id,
-                    cast(? as uuid) through_period_id
+                    cast(? as uuid) through_period_id, cast(? as jsonb) scope
+            ), scope_keys as materialized (
+                select key.* from input i,
+                    jsonb_to_recordset(i.scope) as key(account_id uuid, combination_id uuid, currency text)
             ), source_period as (
                 select p.ledger_id, p.period_code source_period_code, through.period_code through_period_code
                 from accounting_period p
@@ -31,25 +34,27 @@ public class BalanceSnapshotRebuilder {
                 join source_period source on source.ledger_id = p.ledger_id
                 where p.period_code < source.source_period_code
                 order by p.period_code desc limit 1
-            ), anchor as materialized (
+            ) %s, anchor as materialized (
                 select b.account_id, b.closing_debit_base opening_debit,
                     b.closing_credit_base opening_credit
-                from account_period_balance b
+                from source_balances b
                 join input i on i.ledger_id = b.ledger_id
                 join previous_period previous on previous.period_id = b.period_id
+                where i.scope is null or b.account_id in (select account_id from scope_keys)
             ), leaf_accounts as (
                 select a.ledger_id, a.id account_id
-                from ledger_account a
+                from source_accounts a
                 join input i on i.ledger_id = a.ledger_id
-                where not exists (
+                where (i.scope is null or a.id in (select account_id from scope_keys))
+                  and not exists (
                     select 1 from ledger_account child
                     where child.ledger_id = a.ledger_id and child.parent_id = a.id)
             ), opening_facts as (
                 select ob.account_id, sum(ob.debit_base) opening_debit,
                     sum(ob.credit_base) opening_credit
-                from opening_balance ob
+                from source_openings ob
                 join input i on i.ledger_id = ob.ledger_id
-                where ob.confirmed
+                where ob.confirmed and (i.scope is null or ob.account_id in (select account_id from scope_keys))
                 group by ob.account_id
             ), movements as (
                 select v.period_id, vl.account_id,
@@ -62,8 +67,9 @@ public class BalanceSnapshotRebuilder {
                 from voucher v
                 join input i on i.ledger_id = v.ledger_id
                 join periods p on p.period_id = v.period_id
-                join voucher_line vl on vl.ledger_id = v.ledger_id and vl.voucher_id = v.id
+                join source_lines vl on vl.ledger_id = v.ledger_id and vl.voucher_id = v.id
                 where v.status = 'POSTED' and v.deleted_at is null
+                  and (i.scope is null or vl.account_id in (select account_id from scope_keys))
                 group by v.period_id, vl.account_id
             ), leaf_rollup as (
                 select p.ledger_id, p.period_id, p.period_no, p.status, leaf.account_id,
@@ -106,8 +112,9 @@ public class BalanceSnapshotRebuilder {
                   on movement.period_id = p.period_id and movement.account_id = previous.account_id
             ), account_path as (
                 select a.ledger_id, a.id source_id, a.id account_id, a.parent_id
-                from ledger_account a
+                from source_accounts a
                 join input i on i.ledger_id = a.ledger_id
+                where i.scope is null or a.id in (select account_id from scope_keys)
 
                 union all
 
@@ -115,6 +122,7 @@ public class BalanceSnapshotRebuilder {
                 from account_path path
                 join ledger_account parent
                   on parent.ledger_id = path.ledger_id and parent.id = path.parent_id
+                where (select scope from input) is null
             ), snapshots as (
                 select leaf.ledger_id, leaf.period_id, leaf.status, path.account_id,
                     sum(leaf.opening_debit) opening_debit,
@@ -153,7 +161,7 @@ public class BalanceSnapshotRebuilder {
                or operating_credit <> 0
                or closing_debit <> 0
                or closing_credit <> 0
-            """;
+            """.formatted(ProjectionScopeSql.sources(false));
 
     private final JdbcTemplate jdbc;
     private final DimensionBalanceSnapshotRebuilder dimensionSnapshots;
@@ -197,9 +205,24 @@ public class BalanceSnapshotRebuilder {
                   and target.period_code <= (select period_code from accounting_period
                                                where ledger_id = ? and id = ?)
                 """, ledgerId, sourcePeriodId, ledgerId, throughPeriodId);
-        int rebuilt = jdbc.update(REBUILD_SQL, ledgerId, sourcePeriodId, throughPeriodId);
+        int rebuilt = jdbc.update(REBUILD_SQL, ledgerId, sourcePeriodId, throughPeriodId, null);
         int dimensionRows = dimensionSnapshots.rebuildFrom(ledgerId, sourcePeriodId, throughPeriodId);
         return new RebuildResult(sourcePeriodId, rebuilt, dimensionRows);
+    }
+
+    /** Called only after the local coordinator has checked the preceding readiness chain. */
+    int rebuildLocalLeaves(UUID ledgerId, UUID periodId, String scopeJson) {
+        jdbc.update("""
+                with input as (select cast(? as uuid) ledger_id, cast(? as uuid) period_id),
+                keys as (select distinct account_id from jsonb_to_recordset(cast(? as jsonb)) as key(account_id uuid)),
+                targets as materialized (
+                    select target.row_id from input i cross join keys k
+                    join lateral (select b.ctid row_id from account_period_balance b
+                        where b.ledger_id = i.ledger_id and b.period_id = i.period_id
+                          and b.account_id = k.account_id offset 0) target on true)
+                delete from account_period_balance b using targets where b.ctid = targets.row_id
+                """, ledgerId, periodId, scopeJson);
+        return jdbc.update(REBUILD_SQL, ledgerId, periodId, periodId, scopeJson);
     }
 
     private UUID consistentSourcePeriod(UUID ledgerId, UUID sourcePeriodId) {
