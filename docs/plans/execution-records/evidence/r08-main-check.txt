@@ -1,0 +1,11 @@
+2026-11-13 local main verification
+Merge: 68ed14a57a1b6a7227437fde231dcd89ace28b8f
+Fix: 4a7c3c0 (ancestor check exit 0)
+Evidence whitespace: 2f1106e
+git diff --exit-code codex/r08-query-consistency HEAD -- src/main/java src/test/java: exit 0
+git diff 1c62be0 HEAD --check: exit 0
+Working tree clean immediately after merge.
+Branch runtime acceptance: 51 tests, 0 failures/errors/skips (r08-verified.txt).
+No new JVM/runtime test after merge: user requested reusing an existing Java backend.
+Previous test JVM PID 19480: exited.
+Two Win32_Process snapshots after Python cleanup request: no python/pythonw/graphify processes.
