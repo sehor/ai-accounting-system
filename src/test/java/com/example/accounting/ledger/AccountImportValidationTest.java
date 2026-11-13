@@ -102,6 +102,6 @@ class AccountImportValidationTest {
 
     private FinanceMcpTools tools(CurrentUserResolver users, AccountExchangeService exchange) {
         return new FinanceMcpTools(users, null, null, null, null, null, null, exchange,
-                null, null, null, null, null, null, mock(AsyncAgentToolAuditService.class), null);
+                null, null, null, null, null, null, null, mock(AsyncAgentToolAuditService.class), null);
     }
 }

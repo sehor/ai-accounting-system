@@ -69,7 +69,7 @@ class LedgerBackupServiceTest {
             "agent_tool_audit", "accounting_experience", "fixed_asset_category", "fixed_asset",
             "fixed_asset_change", "fixed_asset_depreciation_run", "fixed_asset_depreciation_line",
             "fixed_asset_disposal", "fixed_asset_import_batch", "fixed_asset_import_row",
-            "period_closing_setting", "period_closing_step");
+            "period_closing_setting", "period_closing_step", "document_voucher_draft");
 
     @Autowired
     private LedgerBackupService backups;
@@ -738,6 +738,7 @@ class LedgerBackupServiceTest {
         ObjectMapper mapper = new ObjectMapper().findAndRegisterModules();
         ObjectNode data = (ObjectNode) mapper.readTree(entries.get("data.json"));
         ObjectNode tables = (ObjectNode) data.path("tables");
+        if (version < 7) tables.remove("document_voucher_draft");
         if (version < 6) {
             tables.remove("period_closing_setting");
             tables.remove("period_closing_step");

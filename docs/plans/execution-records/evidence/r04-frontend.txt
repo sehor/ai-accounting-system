@@ -1,0 +1,14 @@
+2026-11-13 / R04 targeted frontend verification
+
+pnpm exec vitest run src/pages/DocumentDraftEditor.test.tsx
+Test Files: 1 passed
+Tests: 3 passed
+Duration: 27.09s
+
+pnpm exec eslint src/pages/DocumentDraftEditor.tsx src/pages/DocumentsPage.tsx src/pages/DocumentDraftEditor.test.tsx
+Exit code: 0
+
+pnpm exec tsc --noEmit --strict --jsx react-jsx --module esnext --moduleResolution bundler --target es2022 --lib es2022,dom,dom.iterable --esModuleInterop --skipLibCheck --types vite/client,@testing-library/jest-dom src/pages/DocumentDraftEditor.tsx src/pages/DocumentsPage.tsx src/pages/DocumentDraftEditor.test.tsx
+Exit code: 0 (after generation from actual http://127.0.0.1:8080/v1/openapi.json)
+
+No repository-wide frontend checks or Java test contexts were run.
