@@ -1,3 +1,4 @@
+import { PeriodExtension } from './PeriodExtension'
 import { App as AntApp, Alert, Button, Card, Form, Input, Select, Space, Switch, Table, Tabs, Tag, Typography, Upload, message } from 'antd'
 import type { FormInstance } from 'antd'
 import { DownloadOutlined, UploadOutlined, PlusOutlined } from '@ant-design/icons'
@@ -16,7 +17,6 @@ import { ReportFormulaSettingsTab } from './ReportFormulaSettingsTab'
 type Account = components['schemas']['Account']
 type DimensionType = components['schemas']['DimensionType']
 type DimensionValue = components['schemas']['LedgerDimensionValue']
-type Ledger = components['schemas']['LedgerResponse']
 type Member = components['schemas']['Member']
 type LedgerRole = Member['role']
 type OpeningBalance = components['schemas']['OpeningBalanceResponse']
@@ -76,7 +76,7 @@ export function SettingsPage() {
   }
   const changeTab = (key: string) => navigate(`/ledgers/${ledgerId}/settings/${key}`)
   return <>{contextHolder}<Space direction="vertical" size={16} style={{ width: '100%' }}><Typography.Title level={1}>账套设置</Typography.Title><Card title="账套基本信息"><Form form={ledgerForm} layout="vertical" onFinish={(value) => ledgerUpdate.mutate(value)}><Form.Item name="name" label="账套名称" rules={[{ required: true, message: '请输入账套名称' }]}><Input disabled={!['OWNER', 'EDITOR'].includes(ledgerRole.data?.role || '')} /></Form.Item><Form.Item name="description" label="公司主营业务" rules={[{ max: 2000, message: '主营业务描述不能超过 2000 个字符' }]}><Input.TextArea rows={4} maxLength={2000} showCount disabled={!['OWNER', 'EDITOR'].includes(ledgerRole.data?.role || '')} placeholder="例如：研发、生产和销售智能硬件及配套软件" /></Form.Item><Form.Item name="cashFlowCheckEnabled" label="启用凭证现金流量核算" valuePropName="checked"><Switch disabled={!['OWNER', 'EDITOR'].includes(ledgerRole.data?.role || '')} /></Form.Item><Typography.Paragraph type="secondary">开启后，外部现金收支凭证必须选择现金流项目；关闭后凭证不显示该字段，现金流量表默认按公式推导估算。</Typography.Paragraph><Button type="primary" htmlType="submit" loading={ledgerUpdate.isPending} disabled={!['OWNER', 'EDITOR'].includes(ledgerRole.data?.role || '')}>保存</Button></Form></Card><Tabs activeKey={tab} onChange={changeTab} items={[
-    { key: 'periods', label: '会计期间', children: <PeriodsTab periods={periods.data || []} onAction={(period, operation) => operation === 'close' ? void openClosePanel(period) : void periodAction.mutate({ period, operation: 'reopen' })} /> },
+    { key: 'periods', label: '会计期间', children: <><PeriodExtension ledgerId={ledgerId} auth={session!} owner={ledgerRole.data?.role === 'OWNER'} /><PeriodsTab periods={periods.data || []} onAction={(period, operation) => operation === 'close' ? void openClosePanel(period) : void periodAction.mutate({ period, operation: 'reopen' })} /></> },
     { key: 'openings', label: '期初余额', children: <OpeningsTab ledgerId={ledgerId} auth={session!} rows={openings.data || []} accounts={accounts.data || []} periods={periods.data || []} onSave={(lines) => openingSave.mutate(lines)} saving={openingSave.isPending} onImport={(file) => openingImport.mutate(file)} importing={openingImport.isPending} onConfirm={requestConfirmOpening} confirming={confirmOpening.isPending} /> },
     { key: 'dimensions', label: '辅助核算', children: <DimensionsTab ledgerId={ledgerId} session={session!} types={dimensionTypes.data || []} values={dimensionValues.data || []} selectedTypeId={selectedTypeId} onSelect={setSelectedTypeId} onChanged={() => { void client.invalidateQueries({ queryKey: ['dimension-types', ledgerId] }); void client.invalidateQueries({ queryKey: ['dimension-values', ledgerId, selectedTypeId] }) }} /> },
     { key: 'members', label: '成员', children: <MembersTab rows={members.data || []} form={emailForm} candidate={candidate} onFind={findCandidate} onAdd={addMember} /> },

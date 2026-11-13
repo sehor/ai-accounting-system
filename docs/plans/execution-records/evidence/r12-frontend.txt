@@ -1,0 +1,22 @@
+
+ RUN  v3.2.7 E:/projects/ai-accouting-system/frontend
+
+stderr | src/pages/SettingsPage.test.tsx > SettingsPage cash-flow switch > saves the voucher cash-flow classification switch through the ledger PATCH endpoint
+Error: Not implemented: window.getComputedStyle(elt, pseudoElt)
+    at module.exports (E:\projects\ai-accouting-system\frontend\node_modules\.pnpm\jsdom@26.1.0\node_modules\jsdom\lib\jsdom\browser\not-implemented.js:9:17)
+    at window.getComputedStyle (E:\projects\ai-accouting-system\frontend\node_modules\.pnpm\jsdom@26.1.0\node_modules\jsdom\lib\jsdom\browser\Window.js:895:7)
+    at measureScrollbarSize (E:\projects\ai-accouting-system\frontend\node_modules\.pnpm\rc-util@5.44.4_react-dom@19.2.8_react@19.2.8__react@19.2.8\node_modules\rc-util\lib\getScrollBarSize.js:35:32)
+    at getTargetScrollBarSize (E:\projects\ai-accouting-system\frontend\node_modules\.pnpm\rc-util@5.44.4_react-dom@19.2.8_react@19.2.8__react@19.2.8\node_modules\rc-util\lib\getScrollBarSize.js:83:10)
+    at E:\projects\ai-accouting-system\frontend\node_modules\.pnpm\rc-table@7.54.0_react-dom@19.2.8_react@19.2.8__react@19.2.8\node_modules\rc-table\lib\Table.js:427:71
+    at E:\projects\ai-accouting-system\frontend\node_modules\.pnpm\rc-util@5.44.4_react-dom@19.2.8_react@19.2.8__react@19.2.8\node_modules\rc-util\lib\hooks\useLayoutEffect.js:18:12
+    at Object.react_stack_bottom_frame (E:\projects\ai-accouting-system\frontend\node_modules\.pnpm\react-dom@19.2.8_react@19.2.8\node_modules\react-dom\cjs\react-dom-client.development.js:25989:20)
+    at runWithFiberInDEV (E:\projects\ai-accouting-system\frontend\node_modules\.pnpm\react-dom@19.2.8_react@19.2.8\node_modules\react-dom\cjs\react-dom-client.development.js:874:13)
+    at commitHookEffectListMount (E:\projects\ai-accouting-system\frontend\node_modules\.pnpm\react-dom@19.2.8_react@19.2.8\node_modules\react-dom\cjs\react-dom-client.development.js:13249:29)
+    at commitHookPassiveMountEffects (E:\projects\ai-accouting-system\frontend\node_modules\.pnpm\react-dom@19.2.8_react@19.2.8\node_modules\react-dom\cjs\react-dom-client.development.js:13336:11) undefined
+
+····
+
+ Test Files  2 passed (2)
+      Tests  4 passed (4)
+   Start at  16:00:13
+   Duration  8.87s (transform 277ms, setup 732ms, collect 9.72s, tests 1.91s, environment 1.84s, prepare 342ms)

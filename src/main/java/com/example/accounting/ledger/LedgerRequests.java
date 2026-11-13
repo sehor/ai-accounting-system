@@ -14,6 +14,9 @@ import java.util.UUID;
 
 public final class LedgerRequests {
 
+    @Schema(name = "PeriodExtensionRequest")
+    public record PeriodExtension(@NotBlank @Pattern(regexp = "[0-9]{4}-(0[1-9]|1[0-2])") String targetMonth) {}
+
     private LedgerRequests() {
     }
 

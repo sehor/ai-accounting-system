@@ -42,6 +42,10 @@ public interface LedgerRepository {
 
     List<LedgerResponses.Period> listPeriods(UUID ledgerId);
 
+    boolean periodChainReady(UUID ledgerId);
+
+    void carryForwardDimensions(UUID ledgerId, UUID previousPeriodId, UUID nextPeriodId);
+
     Optional<LedgerResponses.Period> findPeriod(UUID ledgerId, UUID periodId);
 
     void updatePeriodStatus(UUID ledgerId, UUID periodId, String status);
