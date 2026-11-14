@@ -1,0 +1,13 @@
+{
+  "baseline": "f7b5b06",
+  "portMethods": 34,
+  "unchangedOutsideUpdate": true,
+  "normalization": [
+    "implementation/constructor name",
+    "implements/Override",
+    "added imports",
+    "moved seed records",
+    "whitespace"
+  ],
+  "changedOperation": "update only: narrow SQL failure translation; statement/parameters/row-count/version behavior retained"
+}

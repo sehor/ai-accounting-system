@@ -1,0 +1,54 @@
+{
+  "tests": [
+    {
+      "name": "AccountingModularityTest",
+      "failures": 0,
+      "springContext": false,
+      "errors": 0,
+      "tests": 1
+    },
+    {
+      "name": "AccountPersistenceBoundaryTest",
+      "failures": 0,
+      "springContext": false,
+      "errors": 0,
+      "tests": 2
+    },
+    {
+      "name": "ReportFormulaLifecycleBoundaryTest",
+      "failures": 0,
+      "springContext": false,
+      "errors": 0,
+      "tests": 4
+    },
+    {
+      "name": "ReportingReadBoundaryTest",
+      "failures": 0,
+      "springContext": false,
+      "errors": 0,
+      "tests": 3
+    },
+    {
+      "name": "ledger.internal.persistence.JdbcAccountManagementRepositoryErrorTest",
+      "failures": 0,
+      "springContext": false,
+      "errors": 0,
+      "tests": 4
+    },
+    {
+      "name": "ledger.internal.application.DefaultLedgerServiceAccountSearchTest",
+      "failures": 0,
+      "springContext": false,
+      "errors": 0,
+      "tests": 2
+    },
+    {
+      "name": "ledger.AccountImportBackupTest",
+      "failures": 0,
+      "springContext": false,
+      "errors": 0,
+      "tests": 6
+    }
+  ],
+  "total": 22.0
+}

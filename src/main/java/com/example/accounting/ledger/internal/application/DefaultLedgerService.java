@@ -24,7 +24,7 @@ import com.example.accounting.shared.accounting.DimensionCombinationKey;
 import com.example.accounting.shared.accounting.DimensionCombinationStore;
 import com.example.accounting.ledger.formula.ReportFormulaDefinition;
 import com.example.accounting.ledger.formula.StandardFormulaConverter;
-import com.example.accounting.ledger.internal.persistence.AccountManagementRepository;
+import com.example.accounting.ledger.internal.port.AccountManagementRepository;
 import com.example.accounting.ledger.internal.port.LedgerRepository;
 import com.example.accounting.ledger.internal.port.ReportFormulaRepository;
 import com.example.accounting.shared.web.ApiProblemException;

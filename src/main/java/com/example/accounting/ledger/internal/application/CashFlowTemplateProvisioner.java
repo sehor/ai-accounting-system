@@ -6,7 +6,7 @@ import com.example.accounting.ledger.LedgerResponses;
 import com.example.accounting.ledger.formula.ReportFormulaDefinition;
 import com.example.accounting.ledger.formula.StandardFormulaConverter;
 import com.example.accounting.ledger.formula.StandardFormulaValidator;
-import com.example.accounting.ledger.internal.persistence.AccountManagementRepository;
+import com.example.accounting.ledger.internal.port.AccountManagementRepository;
 import com.example.accounting.ledger.internal.port.LedgerRepository;
 import com.example.accounting.ledger.internal.port.ReportFormulaRepository;
 import java.util.List;

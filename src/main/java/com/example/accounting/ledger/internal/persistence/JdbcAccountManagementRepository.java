@@ -1,6 +1,9 @@
 package com.example.accounting.ledger.internal.persistence;
 
 import com.example.accounting.ledger.AccountCodeRule;
+import com.example.accounting.ledger.internal.port.AccountManagementRepository;
+import com.example.accounting.shared.web.ApiProblemException;
+import org.springframework.dao.DataAccessException;
 import com.example.accounting.ledger.AccountExchangeService;
 import com.example.accounting.ledger.LedgerRequests;
 import com.example.accounting.ledger.LedgerResponses;
@@ -23,7 +26,7 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
 
 @Repository
-public class AccountManagementRepository {
+public class JdbcAccountManagementRepository implements AccountManagementRepository {
 
     private static final String ACCOUNT_SELECT = """
             select a.id, a.ledger_id, a.code, a.name, a.category, a.normal_balance, a.status,
@@ -57,10 +60,11 @@ public class AccountManagementRepository {
 
     private final JdbcTemplate jdbc;
 
-    public AccountManagementRepository(JdbcTemplate jdbc) {
+    public JdbcAccountManagementRepository(JdbcTemplate jdbc) {
         this.jdbc = jdbc;
     }
 
+    @Override
     public AccountCodeRule codeRule(UUID ledgerId) {
         return jdbc.queryForObject("""
                 select account_level2_width, account_level3_width, account_level4_width
@@ -69,6 +73,7 @@ public class AccountManagementRepository {
                 rs.getInt(1), rs.getInt(2), rs.getInt(3)), ledgerId);
     }
 
+    @Override
     public boolean updateCodeRule(UUID ledgerId, AccountCodeRule rule) {
         return jdbc.update("""
                 update ledger
@@ -80,6 +85,7 @@ public class AccountManagementRepository {
                 ledgerId, ledgerId) == 1;
     }
 
+    @Override
     public void initializeCodeRule(UUID ledgerId, AccountCodeRule rule) {
         jdbc.update("""
                 update ledger
@@ -88,6 +94,7 @@ public class AccountManagementRepository {
                 """, rule.level2Width(), rule.level3Width(), rule.level4Width(), ledgerId);
     }
 
+    @Override
     public List<LedgerResponses.Account> list(UUID ledgerId) {
         List<LedgerResponses.Account> accounts = jdbc.query(
                 ACCOUNT_SELECT + " where a.ledger_id = ? order by a.code",
@@ -95,12 +102,14 @@ public class AccountManagementRepository {
         return attachDimensions(ledgerId, accounts);
     }
 
+    @Override
     public List<String> listChildCodes(UUID ledgerId, UUID parentAccountId) {
         return jdbc.queryForList(
                 "select code from ledger_account where ledger_id = ? and parent_id = ? order by code",
                 String.class, ledgerId, parentAccountId);
     }
 
+    @Override
     public List<LedgerResponses.Account> listCreatedBetween(
             UUID ledgerId, OffsetDateTime startInclusive, OffsetDateTime endExclusive) {
         List<LedgerResponses.Account> accounts = jdbc.query(
@@ -114,6 +123,7 @@ public class AccountManagementRepository {
         return attachDimensionsForAccounts(ledgerId, accounts);
     }
 
+    @Override
     public List<LedgerResponses.AccountSearchResult> search(
             UUID ledgerId, String query, LedgerRequests.AccountMatchMode matchMode, int limit) {
         List<LedgerResponses.Account> matches = switch (matchMode) {
@@ -160,6 +170,7 @@ public class AccountManagementRepository {
                 children.getOrDefault(account.id(), List.of()))).toList();
     }
 
+    @Override
     public Optional<LedgerResponses.Account> find(UUID ledgerId, UUID accountId) {
         LedgerResponses.Account account = jdbc.query(
                 ACCOUNT_SELECT + " where a.ledger_id = ? and a.id = ?",
@@ -170,6 +181,7 @@ public class AccountManagementRepository {
         return Optional.of(copyWithDimensions(account, dimensions(ledgerId, accountId)));
     }
 
+    @Override
     public Optional<LedgerResponses.Account> findByCode(UUID ledgerId, String code) {
         LedgerResponses.Account account = jdbc.query(
                 ACCOUNT_SELECT + " where a.ledger_id = ? and a.code = ?",
@@ -180,6 +192,7 @@ public class AccountManagementRepository {
         return Optional.of(copyWithDimensions(account, dimensions(ledgerId, account.id())));
     }
 
+    @Override
     public void create(UUID id, UUID ledgerId, String code, String name, String category,
                        String normalBalance, String standardAccountKey, UUID parentId, int level, boolean template,
                        boolean cashFlowRequired, UUID defaultCashFlowItemId,
@@ -195,6 +208,7 @@ public class AccountManagementRepository {
         bumpLedgerVersion(ledgerId);
     }
 
+    @Override
     public boolean createIfAbsent(UUID id, UUID ledgerId, String code, String name, String category,
                                   String normalBalance, String standardAccountKey, UUID parentId, int level) {
         int inserted = jdbc.update("""
@@ -209,25 +223,32 @@ public class AccountManagementRepository {
         return inserted == 1;
     }
 
+    @Override
     public boolean update(UUID ledgerId, UUID accountId, long expectedVersion,
                           String code, String name, String category, String normalBalance,
                           String status, UUID parentId, int level, boolean cashFlowRequired,
                           UUID defaultCashFlowItemId, boolean quantityEnabled, String unitName) {
-        int updated = jdbc.update("""
-                update ledger_account
-                set code = ?, name = ?, category = ?, normal_balance = ?, status = ?,
-                    parent_id = ?, level = ?, cash_flow_required = ?,
-                    default_cash_flow_item_id = ?, quantity_enabled = ?, unit_name = ?,
-                    version = version + 1, updated_at = now()
-                where ledger_id = ? and id = ? and version = ?
-                """, code, name, category, normalBalance, status, parentId, level, cashFlowRequired,
-                defaultCashFlowItemId, quantityEnabled, unitName, ledgerId, accountId, expectedVersion);
+        int updated;
+        try {
+            updated = jdbc.update("""
+                    update ledger_account
+                    set code = ?, name = ?, category = ?, normal_balance = ?, status = ?,
+                        parent_id = ?, level = ?, cash_flow_required = ?,
+                        default_cash_flow_item_id = ?, quantity_enabled = ?, unit_name = ?,
+                        version = version + 1, updated_at = now()
+                    where ledger_id = ? and id = ? and version = ?
+                    """, code, name, category, normalBalance, status, parentId, level, cashFlowRequired,
+                    defaultCashFlowItemId, quantityEnabled, unitName, ledgerId, accountId, expectedVersion);
+        } catch (DataAccessException exception) {
+            throw translateAccountUpdate(exception);
+        }
         if (updated == 1) {
             bumpLedgerVersion(ledgerId);
         }
         return updated == 1;
     }
 
+    @Override
     public boolean delete(UUID ledgerId, UUID accountId, long expectedVersion) {
         int deleted = jdbc.update("""
                 delete from ledger_account
@@ -252,6 +273,7 @@ public class AccountManagementRepository {
         return deleted == 1;
     }
 
+    @Override
     public boolean hasVoucherLines(UUID ledgerId, UUID accountId) {
         return Boolean.TRUE.equals(jdbc.queryForObject("""
                 select exists (
@@ -260,6 +282,7 @@ public class AccountManagementRepository {
                 """, Boolean.class, ledgerId, accountId));
     }
 
+    @Override
     public boolean hasOpeningBalances(UUID ledgerId, UUID accountId) {
         return Boolean.TRUE.equals(jdbc.queryForObject("""
                 select exists (
@@ -268,6 +291,7 @@ public class AccountManagementRepository {
                 """, Boolean.class, ledgerId, accountId));
     }
 
+    @Override
     public boolean hasNonZeroBalance(UUID ledgerId, UUID accountId) {
         return Boolean.TRUE.equals(jdbc.queryForObject("""
                 with recursive account_scope as (
@@ -301,6 +325,7 @@ public class AccountManagementRepository {
                 """, Boolean.class, ledgerId, accountId, ledgerId, ledgerId, ledgerId));
     }
 
+    @Override
     public Optional<String> findConfigurationReference(UUID ledgerId, UUID accountId) {
         return Optional.ofNullable(jdbc.query("""
                 select reference from (
@@ -354,6 +379,7 @@ public class AccountManagementRepository {
                 ledgerId, accountId, ledgerId, accountId));
     }
 
+    @Override
     public boolean hasActiveDescendants(UUID ledgerId, UUID accountId) {
         return Boolean.TRUE.equals(jdbc.queryForObject("""
                 with recursive descendants as (
@@ -368,6 +394,7 @@ public class AccountManagementRepository {
                 """, Boolean.class, ledgerId, accountId, ledgerId));
     }
 
+    @Override
     public boolean hasInactiveAncestors(UUID ledgerId, UUID accountId) {
         return Boolean.TRUE.equals(jdbc.queryForObject("""
                 with recursive ancestors as (
@@ -383,6 +410,7 @@ public class AccountManagementRepository {
                 """, Boolean.class, ledgerId, accountId, ledgerId, ledgerId));
     }
 
+    @Override
     public boolean validDimensionTypes(UUID ledgerId, List<LedgerRequests.DimensionRequirement> requirements) {
         if (requirements == null || requirements.isEmpty()) {
             return true;
@@ -400,6 +428,7 @@ public class AccountManagementRepository {
                         """, Boolean.class, ledgerId, requirement.dimensionTypeId())));
     }
 
+    @Override
     public void replaceDimensions(UUID ledgerId, UUID accountId,
                                   List<LedgerRequests.DimensionRequirement> requirements) {
         jdbc.update("delete from ledger_account_dimension where ledger_id = ? and account_id = ?",
@@ -416,6 +445,7 @@ public class AccountManagementRepository {
         }
     }
 
+    @Override
     public void createCashFlowItem(UUID id, UUID ledgerId, String code, String name, boolean template) {
         jdbc.update("""
                 insert into cash_flow_item (id, ledger_id, code, name, is_template)
@@ -428,6 +458,7 @@ public class AccountManagementRepository {
      * constraint: repeated provisioner runs (including concurrent instances)
      * insert nothing new.
      */
+    @Override
     public void insertTemplateCashFlowItemIfAbsent(UUID ledgerId, String code, String name) {
         jdbc.update("""
                 insert into cash_flow_item (id, ledger_id, code, name, is_template)
@@ -437,6 +468,7 @@ public class AccountManagementRepository {
     }
 
     /** True when a non-template (custom) item already occupies the code. */
+    @Override
     public boolean nonTemplateCashFlowItemExists(UUID ledgerId, String code) {
         return Boolean.TRUE.equals(jdbc.queryForObject("""
                 select exists (
@@ -446,6 +478,7 @@ public class AccountManagementRepository {
     }
 
     /** Deactivates template items with the given codes without deleting rows. */
+    @Override
     public void deactivateTemplateCashFlowItems(UUID ledgerId, Collection<String> codes) {
         if (codes.isEmpty()) {
             return;
@@ -457,6 +490,7 @@ public class AccountManagementRepository {
                 """, ledgerId, codes.toArray(String[]::new));
     }
 
+    @Override
     public List<LedgerResponses.CashFlowItem> cashFlowItems(UUID ledgerId) {
         return jdbc.query("""
                 select id, ledger_id, code, name, status, is_template
@@ -467,6 +501,7 @@ public class AccountManagementRepository {
                 rs.getBoolean("is_template")), ledgerId);
     }
 
+    @Override
     public boolean activeCashFlowItem(UUID ledgerId, UUID itemId) {
         if (itemId == null) {
             return true;
@@ -478,11 +513,13 @@ public class AccountManagementRepository {
                 """, Boolean.class, ledgerId, itemId));
     }
 
+    @Override
     public long ledgerVersion(UUID ledgerId) {
         Long version = jdbc.queryForObject("select version from ledger where id = ?", Long.class, ledgerId);
         return version == null ? 0 : version;
     }
 
+    @Override
     public void recordRevision(UUID ledgerId, UUID accountId, String action, UUID actorId,
                                String beforeJson, String afterJson) {
         jdbc.update("""
@@ -568,6 +605,7 @@ public class AccountManagementRepository {
         return summaries;
     }
 
+    @Override
     public Map<UUID, String> codesByIds(UUID ledgerId, Set<UUID> accountIds) {
         Map<UUID, String> codes = new LinkedHashMap<>();
         summariesByIds(ledgerId, accountIds).values()
@@ -661,10 +699,12 @@ public class AccountManagementRepository {
         jdbc.update("update ledger set version = version + 1, updated_at = now() where id = ?", ledgerId);
     }
 
+    @Override
     public void lockLedger(UUID ledgerId) {
         jdbc.queryForObject("select id from ledger where id = ? for no key update", UUID.class, ledgerId);
     }
 
+    @Override
     public List<AccountExchangeService.ImportBlocker> checkReconstructionEligibility(UUID ledgerId) {
         List<AccountExchangeService.ImportBlocker> blockers = new ArrayList<>();
 
@@ -744,6 +784,7 @@ public class AccountManagementRepository {
         return blockers;
     }
 
+    @Override
     public ReconstructResult reconstructAccounts(
             UUID ledgerId, AccountCodeRule newRule, List<ReconstructAccountSeed> accountsToCreate,
             List<AccountDimensionRequirementSeed> dimensions, UUID currentImportId) {
@@ -825,6 +866,7 @@ public class AccountManagementRepository {
         return new ReconstructResult(totalDeleted, sorted.size());
     }
 
+    @Override
     public int appendAccounts(
             UUID ledgerId, AccountCodeRule currentRule, List<ReconstructAccountSeed> accountsToCreate,
             List<AccountDimensionRequirementSeed> dimensions) {
@@ -874,16 +916,26 @@ public class AccountManagementRepository {
         return sorted.size();
     }
 
-    public record ReconstructAccountSeed(
-            String code, String name, String parentCode, String category, String normalBalance,
-            String status,
-            String standardAccountKey, boolean template, boolean cashFlowRequired,
-            UUID defaultCashFlowItemId, boolean quantityEnabled, String unitName) {
+    /** Translate only the known immutable-mapping guard; unrelated SQL errors retain their original path. */
+    private RuntimeException translateAccountUpdate(DataAccessException exception) {
+        for (Throwable cause = exception; cause != null; cause = cause.getCause()) {
+            if (cause instanceof SQLException sql && "P0001".equals(sql.getSQLState())
+                    && sql.getMessage() != null && isParentMappingGuard(sql.getMessage())) {
+                ApiProblemException conflict = new ApiProblemException(409, "ACCOUNT_PARENT_MAPPING_MISMATCH",
+                        "Account parent mapping mismatch",
+                        "The account cannot move to a parent with a different standard account mapping", false);
+                conflict.initCause(exception);
+                return conflict;
+            }
+        }
+        return exception;
     }
 
-    public record AccountDimensionRequirementSeed(String accountCode, UUID dimensionTypeId, boolean required) {
+    private boolean isParentMappingGuard(String message) {
+        String firstLine = message.lines().findFirst().orElse("");
+        // PostgreSQL localizes the severity prefix (for example ERROR or 错误).
+        String serverMessage = firstLine.substring(firstLine.indexOf(':') + 1).strip();
+        return "child account must inherit its mapped parent standard account key".equals(serverMessage);
     }
 
-    public record ReconstructResult(int deletedCount, int insertedCount) {
-    }
 }

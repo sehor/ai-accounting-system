@@ -1,7 +1,7 @@
 package com.example.accounting.ledger.internal.application;
 
 import com.example.accounting.ledger.LedgerReportSettingsReader;
-import com.example.accounting.ledger.internal.persistence.AccountManagementRepository;
+import com.example.accounting.ledger.internal.port.AccountManagementRepository;
 import com.example.accounting.ledger.internal.port.ReportFormulaRepository;
 import java.util.List;
 import java.util.Optional;

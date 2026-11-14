@@ -14,7 +14,7 @@ import com.example.accounting.ledger.LedgerRequests;
 import com.example.accounting.ledger.LedgerRole;
 import com.example.accounting.ledger.PeriodCloseGuard;
 import com.example.accounting.ledger.formula.StandardFormulaConverter;
-import com.example.accounting.ledger.internal.persistence.AccountManagementRepository;
+import com.example.accounting.ledger.internal.port.AccountManagementRepository;
 import com.example.accounting.ledger.internal.port.LedgerRepository;
 import com.example.accounting.ledger.internal.port.ReportFormulaRepository;
 import com.example.accounting.shared.web.ApiProblemException;
