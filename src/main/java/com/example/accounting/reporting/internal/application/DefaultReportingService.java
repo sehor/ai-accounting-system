@@ -6,7 +6,8 @@ import com.example.accounting.ledger.formula.FormulaParser;
 import com.example.accounting.ledger.formula.ReportFormulaDefinition;
 import com.example.accounting.ledger.formula.ReportFormulaDefinition.AccountReference;
 import com.example.accounting.ledger.formula.ReportFormulaDefinition.CashFlowItemAmountExpression;
-import com.example.accounting.ledger.internal.port.ReportFormulaRepository;
+import com.example.accounting.ledger.LedgerReportSettingsReader;
+import com.example.accounting.ledger.LedgerReportSettingsReader.PublishedFormula;
 import com.example.accounting.reporting.FinanceQueryRequests;
 import com.example.accounting.reporting.BalanceReadMetadata;
 import com.example.accounting.reporting.DimensionLedgerRequests;
@@ -58,7 +59,7 @@ public class DefaultReportingService implements ReportingService {
 
     private final LedgerAccessService ledgerAccess;
     private final ReportingRepository reports;
-    private final ReportFormulaRepository formulas;
+    private final LedgerReportSettingsReader ledgerSettings;
     private final FormulaParser formulaParser;
     private final ReportFormulaValidator validator;
     private final ReportFormulaEvaluator evaluator;
@@ -66,12 +67,12 @@ public class DefaultReportingService implements ReportingService {
 
     @Autowired
     public DefaultReportingService(LedgerAccessService ledgerAccess, ReportingRepository reports,
-                                   ReportFormulaRepository formulas, FormulaParser formulaParser,
+                                   LedgerReportSettingsReader ledgerSettings, FormulaParser formulaParser,
                                    ReportFormulaValidator validator, ReportFormulaEvaluator evaluator,
                                    FormulaAccountResolver accountResolver) {
         this.ledgerAccess = ledgerAccess;
         this.reports = reports;
-        this.formulas = formulas;
+        this.ledgerSettings = ledgerSettings;
         this.formulaParser = formulaParser;
         this.validator = validator;
         this.evaluator = evaluator;
@@ -137,7 +138,7 @@ public class DefaultReportingService implements ReportingService {
      */
     private ReportResponses.Statement dynamicStatement(
             UUID ledgerId, String formulaCode, PeriodRange range, boolean operatingActivity) {
-        ReportFormulaRepository.Snapshot snapshot = formulas.findSnapshot(ledgerId, formulaCode).orElse(null);
+        PublishedFormula snapshot = ledgerSettings.publishedFormula(ledgerId, formulaCode).orElse(null);
         if (snapshot == null) {
             return new ReportResponses.Statement(0, List.of());
         }
@@ -205,7 +206,7 @@ public class DefaultReportingService implements ReportingService {
                 ? "2011-17" : profile.accountingStandardVersion();
         boolean income = "income-statement".equals(reportType);
         String formulaCode = income ? "INCOME_STATEMENT" : cashFlow ? "CASH_FLOW" : "BALANCE_SHEET";
-        ReportFormulaRepository.Snapshot snapshot = formulas.findSnapshot(ledgerId, formulaCode)
+        PublishedFormula snapshot = ledgerSettings.publishedFormula(ledgerId, formulaCode)
                 .orElseThrow(() -> problem(500, "STATUTORY_FORMULA_NOT_FOUND", "法定报表公式缺失",
                         "当前账套缺少已发布的报表公式"));
         ReportFormulaDefinition definition = formulaParser.parse(snapshot.formulaJson());
@@ -279,7 +280,7 @@ public class DefaultReportingService implements ReportingService {
      * the statutory cash reconciliation always remains exact.
      */
     private StatutoryReportResponses.Statement derivedCashFlowStatement(UUID ledgerId,
-            ReportFormulaDefinition definition, ReportFormulaRepository.Snapshot snapshot, String firstPeriod,
+            ReportFormulaDefinition definition, PublishedFormula snapshot, String firstPeriod,
             PeriodRange selected, String periodCode, String standardVersion) {
         List<FormulaAccountAmount> ytd = reports.formulaAccountAmounts(ledgerId,
                 new PeriodRange(firstPeriod, periodCode), false);
@@ -418,7 +419,7 @@ public class DefaultReportingService implements ReportingService {
      */
     private StatutoryReportResponses.Statement cashFlowStatement(
             UUID ledgerId, ReportFormulaDefinition definition,
-            ReportFormulaRepository.Snapshot snapshot, String firstPeriod,
+            PublishedFormula snapshot, String firstPeriod,
             PeriodRange selected, String periodCode, String standardVersion) {
         PeriodRange yearToDate = new PeriodRange(firstPeriod, periodCode);
         requireStatutoryProjection(ledgerId, yearToDate);

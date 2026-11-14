@@ -1,0 +1,12 @@
+{
+  "test": "ReportingReadBoundaryTest",
+  "tests": 3,
+  "failures": 0,
+  "errors": 0,
+  "cases": [
+    "reportingReadersUseOnlyThePublicLedgerContract",
+    "publicReaderDoesNotLeakLedgerPersistenceTypes",
+    "canonicalFormulaTypesAreAnExplicitNamedInterface"
+  ],
+  "springContextStarted": false
+}

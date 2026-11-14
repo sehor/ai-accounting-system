@@ -4,8 +4,8 @@ import com.example.accounting.ledger.formula.FormulaParser;
 import com.example.accounting.ledger.formula.ReportFormulaDefinition;
 import com.example.accounting.ledger.formula.ReportFormulaDefinition.AccountReference;
 import com.example.accounting.ledger.formula.ReportFormulaDefinition.CashFlowItemAmountExpression;
-import com.example.accounting.ledger.internal.persistence.AccountManagementRepository;
-import com.example.accounting.ledger.internal.port.ReportFormulaRepository;
+import com.example.accounting.ledger.LedgerReportSettingsReader;
+import com.example.accounting.ledger.LedgerReportSettingsReader.PublishedFormula;
 import com.example.accounting.reporting.CashFlowClassificationReader;
 import com.example.accounting.reporting.ReportResponses;
 import com.example.accounting.reporting.formula.FormulaAccountResolver;
@@ -23,22 +23,19 @@ import org.springframework.stereotype.Component;
 public class DefaultCashFlowClassificationReader implements CashFlowClassificationReader {
 
     private final ReportingRepository reports;
-    private final ReportFormulaRepository formulas;
+    private final LedgerReportSettingsReader ledgerSettings;
     private final FormulaParser parser;
     private final FormulaAccountResolver resolver;
-    private final AccountManagementRepository accounts;
 
     public DefaultCashFlowClassificationReader(
             ReportingRepository reports,
-            ReportFormulaRepository formulas,
+            LedgerReportSettingsReader ledgerSettings,
             FormulaParser parser,
-            FormulaAccountResolver resolver,
-            AccountManagementRepository accounts) {
+            FormulaAccountResolver resolver) {
         this.reports = reports;
-        this.formulas = formulas;
+        this.ledgerSettings = ledgerSettings;
         this.parser = parser;
         this.resolver = resolver;
-        this.accounts = accounts;
     }
 
     @Override
@@ -68,7 +65,7 @@ public class DefaultCashFlowClassificationReader implements CashFlowClassificati
             }
         }
         Map<UUID, CashFlowItemState> items = new LinkedHashMap<>();
-        accounts.cashFlowItems(ledgerId).forEach(item -> items.put(item.id(),
+        ledgerSettings.cashFlowItems(ledgerId).forEach(item -> items.put(item.id(),
                 new CashFlowItemState(item.code(), item.status())));
         Set<UUID> cashAccounts = new LinkedHashSet<>(reports.cashFlowCashAccountLeafIds(ledgerId));
         cashAccounts.addAll(resolver.expandToLeafIds(ledgerId, List.copyOf(references)));
@@ -77,7 +74,7 @@ public class DefaultCashFlowClassificationReader implements CashFlowClassificati
     }
 
     private ReportFormulaDefinition publishedDefinition(UUID ledgerId) {
-        ReportFormulaRepository.Snapshot snapshot = formulas.findSnapshot(
+        PublishedFormula snapshot = ledgerSettings.publishedFormula(
                 ledgerId, ReportFormulaDefinition.REPORT_CASH_FLOW).orElse(null);
         return snapshot == null ? null : parser.parse(snapshot.formulaJson());
     }
