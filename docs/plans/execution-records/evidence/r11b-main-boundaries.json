@@ -1,0 +1,81 @@
+{
+  "graph": {
+    "communities": 268,
+    "nodes": 5716,
+    "llmCost": 0,
+    "edges": 17861,
+    "mode": "AST-only"
+  },
+  "backendPid": [
+    17600
+  ],
+  "bytecodeUnchanged": true,
+  "health": "UP",
+  "tests": [
+    {
+      "failures": 0,
+      "tests": 1,
+      "errors": 0,
+      "name": "AccountingModularityTest"
+    },
+    {
+      "failures": 0,
+      "tests": 3,
+      "errors": 0,
+      "name": "ReportingReadBoundaryTest"
+    },
+    {
+      "failures": 0,
+      "tests": 4,
+      "errors": 0,
+      "name": "ReportFormulaLifecycleBoundaryTest"
+    }
+  ],
+  "classes": [
+    {
+      "class": "target\\classes\\com\\example\\accounting\\ledger\\LedgerReportFormulaLifecycle.class",
+      "sha256": "37B92AA8FD171D2F5748F79912F9891B455600B1A1308F1B4E3F3BDB1CF64A7C"
+    },
+    {
+      "class": "target\\classes\\com\\example\\accounting\\ledger\\LedgerReportFormulaLifecycle$Draft.class",
+      "sha256": "EA607BBB76C60A51DBED6791DA80A7106318F28B31DA5B48C5344798E069DD00"
+    },
+    {
+      "class": "target\\classes\\com\\example\\accounting\\ledger\\LedgerReportFormulaLifecycle$History.class",
+      "sha256": "ED45DEEC3AE1BFD8989D45FDFCC4E8EF2CDE6C79079BEE7725C676129D5784F7"
+    },
+    {
+      "class": "target\\classes\\com\\example\\accounting\\ledger\\LedgerReportFormulaLifecycle$Publication.class",
+      "sha256": "B753895BE5E2B82639AFE12AF866C1665DD9C0F9E9C194FE5188514B8B293340"
+    },
+    {
+      "class": "target\\classes\\com\\example\\accounting\\ledger\\LedgerReportFormulaLifecycle$Published.class",
+      "sha256": "4710896DC2C6451FCE755F2322BB781F162276E5E2FFC64478A9D428BA073817"
+    },
+    {
+      "class": "target\\classes\\com\\example\\accounting\\ledger\\LedgerReportFormulaLifecycle$RollbackContext.class",
+      "sha256": "58D186453CFFF3A245D01975A5EA5555AB3E2804236B5AD87D4017FE53E73844"
+    },
+    {
+      "class": "target\\classes\\com\\example\\accounting\\ledger\\LedgerReportFormulaLifecycle$Trial.class",
+      "sha256": "9D42EE7C2270AD8786D9E1F6E12E53958EC5A2383357D458E5962C5C41287402"
+    },
+    {
+      "class": "target\\classes\\com\\example\\accounting\\ledger\\LedgerReportFormulaLifecycle$Version.class",
+      "sha256": "CD1A013B42C5A7371FB0B830231A0F212AAE20E19911295F9C17FE6DD3C2DE90"
+    },
+    {
+      "class": "target\\classes\\com\\example\\accounting\\ledger\\LedgerReportFormulaLifecycle$Workspace.class",
+      "sha256": "DB12F10F2C196D05C4513DA1C177D7E1E60970A66C8F436421AC3C90E8157EDB"
+    },
+    {
+      "class": "target\\classes\\com\\example\\accounting\\ledger\\internal\\application\\DefaultLedgerReportFormulaLifecycle.class",
+      "sha256": "DE00CFF75170DA2645086CE58E14C8991E7BC793346A5BEFF95FC264859C382C"
+    },
+    {
+      "class": "target\\classes\\com\\example\\accounting\\reporting\\internal\\application\\DefaultReportFormulaService.class",
+      "sha256": "2F75F1756E2B7947B85FC50D180E8B5F2354E06EB4890799A4764A26D44B738A"
+    }
+  ],
+  "commit": "97f1cda56dcbab9da233811df945ab536e687042"
+}
