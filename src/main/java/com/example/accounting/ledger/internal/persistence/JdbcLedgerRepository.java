@@ -4,6 +4,9 @@ import com.example.accounting.ledger.LedgerResponses;
 import com.example.accounting.ledger.LedgerRole;
 import com.example.accounting.ledger.MembershipStatus;
 import com.example.accounting.ledger.internal.port.LedgerRepository;
+import com.example.accounting.shared.web.ApiProblemException;
+import org.postgresql.util.PSQLException;
+import org.springframework.dao.DataAccessException;
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.time.OffsetDateTime;
@@ -246,10 +249,15 @@ public class JdbcLedgerRepository implements LedgerRepository {
 
     @Override
     public void createDimensionType(UUID id, UUID ledgerId, String code, String name, boolean required) {
-        jdbc.update("""
-                insert into dimension_type (id, ledger_id, code, name, required)
-                values (?, ?, ?, ?, ?)
-                """, id, ledgerId, code, name, required);
+        try {
+            jdbc.update("""
+                    insert into dimension_type (id, ledger_id, code, name, required)
+                    values (?, ?, ?, ?, ?)
+                    """, id, ledgerId, code, name, required);
+        } catch (DataAccessException exception) {
+            throw dimensionCodeConflict(exception, "uk_dimension_type_ledger_code", "DIMENSION_TYPE_CODE_CONFLICT",
+                    "Dimension type code conflict", "The dimension type code already exists in this ledger");
+        }
     }
 
     @Override
@@ -288,10 +296,15 @@ public class JdbcLedgerRepository implements LedgerRepository {
 
     @Override
     public void createDimensionValue(UUID id, UUID ledgerId, UUID typeId, String code, String name) {
-        jdbc.update("""
-                insert into dimension_value (id, ledger_id, dimension_type_id, code, name)
-                values (?, ?, ?, ?, ?)
-                """, id, ledgerId, typeId, code, name);
+        try {
+            jdbc.update("""
+                    insert into dimension_value (id, ledger_id, dimension_type_id, code, name)
+                    values (?, ?, ?, ?, ?)
+                    """, id, ledgerId, typeId, code, name);
+        } catch (DataAccessException exception) {
+            throw dimensionCodeConflict(exception, "uk_dimension_value_type_code", "DIMENSION_VALUE_CODE_CONFLICT",
+                    "Dimension value code conflict", "The dimension value code already exists in this type");
+        }
     }
 
     @Override
@@ -574,6 +587,21 @@ public class JdbcLedgerRepository implements LedgerRepository {
         return new LedgerResponses.DimensionValue(rs.getObject("id", UUID.class),
                 rs.getObject("ledger_id", UUID.class), rs.getObject("dimension_type_id", UUID.class),
                 rs.getString("code"), rs.getString("name"), rs.getString("status"), rs.getLong("version"));
+    }
+
+    private RuntimeException dimensionCodeConflict(DataAccessException failure, String constraint, String code,
+                                                   String title, String detail) {
+        for (Throwable cause = failure; cause != null; cause = cause.getCause()) {
+            if (cause instanceof PSQLException postgres && "23505".equals(postgres.getSQLState())) {
+                var server = postgres.getServerErrorMessage();
+                if (server != null && constraint.equals(server.getConstraint())) {
+                    var conflict = new ApiProblemException(409, code, title, detail, false);
+                    conflict.initCause(failure);
+                    return conflict;
+                }
+            }
+        }
+        return failure;
     }
 
     private LedgerResponses.OpeningBalance mapOpeningBalance(java.sql.ResultSet rs) throws java.sql.SQLException {
