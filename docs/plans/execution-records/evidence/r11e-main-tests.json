@@ -1,0 +1,56 @@
+{
+  "total": 11.0,
+  "health": "UP",
+  "bytecodeUnchanged": true,
+  "commit": "6c413823b09e12ddc17251f17bd2e6736e87776a",
+  "tests": [
+    {
+      "failures": 0,
+      "tests": 1,
+      "errors": 0,
+      "name": "AccountingModularityTest"
+    },
+    {
+      "failures": 0,
+      "tests": 2,
+      "errors": 0,
+      "name": "LedgerPeriodCommandBoundaryTest"
+    },
+    {
+      "failures": 0,
+      "tests": 2,
+      "errors": 0,
+      "name": "ledger.internal.application.LedgerPeriodCommandsGuardTest"
+    },
+    {
+      "failures": 0,
+      "tests": 6,
+      "errors": 0,
+      "name": "ledger.internal.application.DefaultLedgerAccountCommandDelegationTest"
+    }
+  ],
+  "classes": [
+    {
+      "sha256": "480C29BCAB83A930F67E5AD0614FCA8306A39584268550D5FE1931882F08EC16",
+      "class": "target\\classes\\com\\example\\accounting\\ledger\\internal\\application\\DefaultLedgerService.class"
+    },
+    {
+      "sha256": "43EBFFE69BEED0446AE330BE255E75D0267221FA4A7E344B2248F265C8D3F6C5",
+      "class": "target\\classes\\com\\example\\accounting\\ledger\\internal\\application\\LedgerPeriodCommands.class"
+    },
+    {
+      "sha256": "E8AFDBCA88B52FC9FB6C6BCF094B1762347D77E4B425D8B515ED07F7402AA820",
+      "class": "target\\classes\\com\\example\\accounting\\ledger\\internal\\application\\LedgerAccountCommands.class"
+    }
+  ],
+  "graph": {
+    "mode": "AST-only",
+    "edges": 18309,
+    "communities": 291,
+    "nodes": 5859,
+    "llmCost": 0
+  },
+  "backendPid": [
+    25812
+  ]
+}
