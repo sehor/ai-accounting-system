@@ -32,4 +32,8 @@
 
 完整结果见 [backend-lifecycle-stable.json](evidence/backend-lifecycle-stable.json)。验证脚本保留，后续可复跑确认编译和测试未重启服务。
 
-状态：分支验收通过，等待本地提交／合并；保持 8080 运行。未推送、未部署。
+## 本地合并与当前状态
+
+修复 `ab41fb1` 已从 `codex/devtools-watcher-lifecycle` 本地合并为 `f6d23d9`。main 与已验收分支的配置、验证约定和脚本一致；合并后同一 PID 15180 的 8080 健康 UP、管理只读接口 200、JVM restart 属性为 false、File Watcher 为 0，见 [backend-lifecycle-main.json](evidence/backend-lifecycle-main.json)。没有为合并复核重启服务或重复跑测试。
+
+Graphify AST 更新完成（5579 节点、17514 边）；只读操作和测试继续复用当前后端。未推送、未部署，R09-B 尚未实施。

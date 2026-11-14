@@ -1,0 +1,11 @@
+{
+  "time": "2026-11-14T08:32:27.6814416+08:00",
+  "main": "f6d23d95681692627059322ba429e2bea7b8b8f4",
+  "repair": "ab41fb1",
+  "processId": 15180,
+  "health": "UP",
+  "adminHttpStatus": 200,
+  "watcherThreads": 0,
+  "restartSystemProperty": "spring.devtools.restart.enabled=false",
+  "sourceEqualsAcceptedBranch": true
+}
