@@ -1,0 +1,17 @@
+{
+  "ledgerId": "0857d97d-a8a4-4382-a853-d8c2d4d34803",
+  "checks": [
+    {
+      "action": "UPDATE",
+      "status": 500,
+      "allFactsExactlyUnchanged": true
+    },
+    {
+      "action": "CREATE",
+      "status": 500,
+      "allFactsExactlyUnchanged": true
+    }
+  ],
+  "count": 2,
+  "injectionCleaned": true
+}

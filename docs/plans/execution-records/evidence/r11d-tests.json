@@ -1,0 +1,61 @@
+{
+  "total": 20.0,
+  "tests": [
+    {
+      "errors": 0,
+      "name": "AccountingModularityTest",
+      "springContext": false,
+      "tests": 1,
+      "failures": 0
+    },
+    {
+      "errors": 0,
+      "name": "LedgerAccountCommandBoundaryTest",
+      "springContext": false,
+      "tests": 2,
+      "failures": 0
+    },
+    {
+      "errors": 0,
+      "name": "ledger.internal.application.DefaultLedgerAccountCommandDelegationTest",
+      "springContext": false,
+      "tests": 3,
+      "failures": 0
+    },
+    {
+      "errors": 0,
+      "name": "ledger.internal.application.LedgerAccountCommandsAgentTest",
+      "springContext": false,
+      "tests": 3,
+      "failures": 0
+    },
+    {
+      "errors": 0,
+      "name": "ledger.internal.application.DefaultLedgerServiceAccountSearchTest",
+      "springContext": false,
+      "tests": 2,
+      "failures": 0
+    },
+    {
+      "errors": 0,
+      "name": "ReportFormulaLifecycleBoundaryTest",
+      "springContext": false,
+      "tests": 4,
+      "failures": 0
+    },
+    {
+      "errors": 0,
+      "name": "AccountPersistenceBoundaryTest",
+      "springContext": false,
+      "tests": 2,
+      "failures": 0
+    },
+    {
+      "errors": 0,
+      "name": "ReportingReadBoundaryTest",
+      "springContext": false,
+      "tests": 3,
+      "failures": 0
+    }
+  ]
+}

@@ -1,0 +1,58 @@
+{
+  "ledgerId": "525d0d79-e9d4-4005-9c54-e1295006cd0d",
+  "count": 10,
+  "compatibilityMatchesBefore": true,
+  "expectedChange": "cross mapping move 500 -> 409 ACCOUNT_PARENT_MAPPING_MISMATCH",
+  "cases": [
+    {
+      "case": "cross mapping move",
+      "status": 409,
+      "sha256": "a0630879fb156f0ab4235ff1221ce4f42404555754b5a2de3525fcb22473b59b"
+    },
+    {
+      "case": "failed mapping move unchanged",
+      "status": null,
+      "sha256": "b5bea41b6c623f7c09f1bf24dcae58ebab3c0cdd90ad966bc43a45b44867e12b"
+    },
+    {
+      "case": "account after rejection",
+      "status": 200,
+      "sha256": "0cb359accc095545f5d624aae071a012c2fbbfb02003e309f1504784d84cd1cc"
+    },
+    {
+      "case": "same mapping move",
+      "status": 200,
+      "sha256": "6056a72b72aa302c36f72b2b0ddb71bb9fbd37ab8771f0dd6f730f3f1cd75cd0"
+    },
+    {
+      "case": "stale account version",
+      "status": 409,
+      "sha256": "0876b8a828081a4fa59fe3f37023485f3da4abce887207bac3865889607cfe08"
+    },
+    {
+      "case": "rename",
+      "status": 200,
+      "sha256": "1451c659937c817a8d401657cc02068b3bc572676d42b5409685e3ea0512b771"
+    },
+    {
+      "case": "lookup by search",
+      "status": 200,
+      "sha256": "a174d985ebe8ac4477a797cfd1ddd4edae19a27e586519e864228d9e1bb47ee4"
+    },
+    {
+      "case": "delete",
+      "status": 204,
+      "sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b"
+    },
+    {
+      "case": "deleted account",
+      "status": 404,
+      "sha256": "b196d4a0fc34478c9e249759adf8680329e0f176740786f7e47a36b995cd7b8b"
+    },
+    {
+      "case": "deleted account absent in DB",
+      "status": null,
+      "sha256": "b5bea41b6c623f7c09f1bf24dcae58ebab3c0cdd90ad966bc43a45b44867e12b"
+    }
+  ]
+}

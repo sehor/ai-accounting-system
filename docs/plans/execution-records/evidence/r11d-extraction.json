@@ -1,0 +1,29 @@
+{
+  "baseline": "e4d34f8",
+  "publicCommands": [
+    "createAccount",
+    "deleteAccount",
+    "ensureAgentAccount",
+    "overwriteAccount",
+    "updateAccount",
+    "updateAccountCodeRule"
+  ],
+  "movedPrivateMethods": [
+    "accountInvalid",
+    "createAccount",
+    "resolveParent",
+    "resolveStandardAccountKey",
+    "text",
+    "updateAccount",
+    "validateAccountValues",
+    "versionConflict"
+  ],
+  "facadeAuthorizationAndTransactionsRetained": true,
+  "newComponentUsesMandatoryTransaction": true,
+  "sharedHelperCopies": [
+    "problem",
+    "requireAccount",
+    "requireLedger"
+  ],
+  "serialization": "injected existing AuditSnapshotSerializer, original error metadata"
+}

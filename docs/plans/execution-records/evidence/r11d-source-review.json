@@ -1,0 +1,15 @@
+{
+  "baseline": "e4d34f8",
+  "movedOrCopiedBodiesUnchanged": 17,
+  "remainingBodiesUnchanged": 63,
+  "normalization": [
+    "whitespace",
+    "public command permission check retained in facade"
+  ],
+  "otherChanges": [
+    "facade delegates 6 commands",
+    "constructor injects command component",
+    "json helper delegates existing injected AuditSnapshotSerializer with original error metadata",
+    "deleted-account log category follows new owner"
+  ]
+}
