@@ -35,7 +35,6 @@ import java.time.LocalDate;
 import java.time.YearMonth;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
@@ -70,6 +69,7 @@ public class DefaultLedgerService implements LedgerService {
     private final StandardFormulaConverter formulaConverter;
     private final LedgerAccountCommands accountCommands;
     private final LedgerPeriodCommands periodCommands;
+    private final LedgerDimensionCommands dimensionCommands;
 
     @Autowired
     public DefaultLedgerService(LedgerRepository ledgers, AccountManagementRepository accounts,
@@ -82,7 +82,7 @@ public class DefaultLedgerService implements LedgerService {
                                 AuditSnapshotSerializer auditSnapshots,
                                 ReportFormulaRepository reportFormulas,
                                 StandardFormulaConverter formulaConverter, LedgerAccountCommands accountCommands,
-                                LedgerPeriodCommands periodCommands) {
+                                LedgerPeriodCommands periodCommands, LedgerDimensionCommands dimensionCommands) {
         this.ledgers = ledgers;
         this.accounts = accounts;
         this.ledgerAccess = ledgerAccess;
@@ -97,6 +97,7 @@ public class DefaultLedgerService implements LedgerService {
         this.formulaConverter = formulaConverter;
         this.accountCommands = accountCommands;
         this.periodCommands = periodCommands;
+        this.dimensionCommands = dimensionCommands;
     }
 
     @Override
@@ -336,13 +337,7 @@ public class DefaultLedgerService implements LedgerService {
     public LedgerResponses.DimensionType createDimensionType(
             UUID actorId, UUID ledgerId, LedgerRequests.DimensionTypeCreate request) {
         requireCommandRole(actorId, ledgerId, WRITE_ROLES);
-        UUID id = UUID.randomUUID();
-        ledgers.createDimensionType(id, ledgerId, request.code().trim().toUpperCase(Locale.ROOT),
-                request.name().trim(), Boolean.TRUE.equals(request.required()));
-        LedgerResponses.DimensionType created = ledgers.findDimensionType(ledgerId, id).orElseThrow();
-        ledgers.recordDimensionRevision(
-                ledgerId, "DIMENSION_TYPE", id, "CREATE", actorId, "null", json(created));
-        return created;
+        return dimensionCommands.createDimensionType(actorId, ledgerId, request);
     }
 
     @Override
@@ -350,32 +345,14 @@ public class DefaultLedgerService implements LedgerService {
     public LedgerResponses.DimensionType updateDimensionType(
             UUID actorId, UUID ledgerId, UUID typeId, LedgerRequests.DimensionTypePatch request) {
         requireCommandRole(actorId, ledgerId, WRITE_ROLES);
-        LedgerResponses.DimensionType before = ledgers.findDimensionType(ledgerId, typeId).orElseThrow(() ->
-                problem(404, "DIMENSION_TYPE_NOT_FOUND", "Dimension type not found",
-                        "The dimension type is not available to this ledger"));
-        if (request.name() == null && request.status() == null && request.required() == null) {
-            throw problem(422, "DIMENSION_TYPE_PATCH_EMPTY", "Dimension type patch is empty",
-                    "At least one mutable dimension type field is required");
-        }
-        String name = request.name() == null ? before.name() : request.name().trim();
-        String status = request.status() == null ? before.status() : request.status();
-        boolean required = request.required() == null ? before.required() : request.required();
-        if (!ledgers.updateDimensionType(
-                ledgerId, typeId, name, status, required, request.expectedVersion())) {
-            throw problem(409, "DIMENSION_VERSION_CONFLICT", "Dimension version conflict",
-                    "The dimension type was changed by another request");
-        }
-        LedgerResponses.DimensionType after = ledgers.findDimensionType(ledgerId, typeId).orElseThrow();
-        ledgers.recordDimensionRevision(
-                ledgerId, "DIMENSION_TYPE", typeId, "UPDATE", actorId, json(before), json(after));
-        return after;
+        return dimensionCommands.updateDimensionType(actorId, ledgerId, typeId, request);
     }
 
     @Override
     @Transactional(readOnly = true)
     public List<LedgerResponses.DimensionValue> listDimensionValues(
             UUID actorId, UUID ledgerId, UUID typeId) {
-        requireDimensionType(actorId, ledgerId, typeId, false);
+        requireDimensionType(actorId, ledgerId, typeId);
         return ledgers.listDimensionValues(ledgerId, typeId);
     }
 
@@ -386,7 +363,7 @@ public class DefaultLedgerService implements LedgerService {
         List<LedgerResponses.DimensionValueGroup> groups = request.dimensionTypeIds().stream()
                 .distinct()
                 .map(typeId -> {
-                    requireDimensionType(actorId, ledgerId, typeId, false);
+                    requireDimensionType(actorId, ledgerId, typeId);
                     return new LedgerResponses.DimensionValueGroup(
                             typeId, ledgers.listDimensionValues(ledgerId, typeId));
                 })
@@ -398,13 +375,8 @@ public class DefaultLedgerService implements LedgerService {
     @Transactional
     public LedgerResponses.DimensionValue createDimensionValue(
             UUID actorId, UUID ledgerId, UUID typeId, LedgerRequests.DimensionValueCreate request) {
-        requireDimensionType(actorId, ledgerId, typeId, true);
-        UUID id = UUID.randomUUID();
-        ledgers.createDimensionValue(id, ledgerId, typeId, request.code().trim(), request.name().trim());
-        LedgerResponses.DimensionValue created = ledgers.findDimensionValue(ledgerId, id).orElseThrow();
-        ledgers.recordDimensionRevision(
-                ledgerId, "DIMENSION_VALUE", id, "CREATE", actorId, "null", json(created));
-        return created;
+        requireCommandRole(actorId, ledgerId, WRITE_ROLES);
+        return dimensionCommands.createDimensionValue(actorId, ledgerId, typeId, request);
     }
 
     @Override
@@ -413,25 +385,7 @@ public class DefaultLedgerService implements LedgerService {
             UUID actorId, UUID ledgerId, UUID typeId, UUID valueId,
             LedgerRequests.DimensionValuePatch request) {
         requireCommandRole(actorId, ledgerId, WRITE_ROLES);
-        LedgerResponses.DimensionValue before = ledgers.findDimensionValue(ledgerId, valueId)
-                .filter(value -> value.dimensionTypeId().equals(typeId))
-                .orElseThrow(() -> problem(404, "DIMENSION_VALUE_NOT_FOUND", "Dimension value not found",
-                        "The dimension value is not available to this ledger and type"));
-        if (request.name() == null && request.status() == null) {
-            throw problem(422, "DIMENSION_VALUE_PATCH_EMPTY", "Dimension value patch is empty",
-                    "At least one mutable dimension value field is required");
-        }
-        String name = request.name() == null ? before.name() : request.name().trim();
-        String status = request.status() == null ? before.status() : request.status();
-        if (!ledgers.updateDimensionValue(
-                ledgerId, typeId, valueId, name, status, request.expectedVersion())) {
-            throw problem(409, "DIMENSION_VERSION_CONFLICT", "Dimension version conflict",
-                    "The dimension value was changed by another request");
-        }
-        LedgerResponses.DimensionValue after = ledgers.findDimensionValue(ledgerId, valueId).orElseThrow();
-        ledgers.recordDimensionRevision(
-                ledgerId, "DIMENSION_VALUE", valueId, "UPDATE", actorId, json(before), json(after));
-        return after;
+        return dimensionCommands.updateDimensionValue(actorId, ledgerId, typeId, valueId, request);
     }
 
     @Override
@@ -667,13 +621,9 @@ public class DefaultLedgerService implements LedgerService {
         }
     }
 
-    private void requireDimensionType(UUID actorId, UUID ledgerId, UUID typeId, boolean write) {
-        if (write) requireCommandRole(actorId, ledgerId, WRITE_ROLES);
-        else requireRole(actorId, ledgerId, VIEW_ROLES);
-        boolean available = write
-                ? ledgers.activeDimensionTypeExists(ledgerId, typeId)
-                : ledgers.findDimensionType(ledgerId, typeId).isPresent();
-        if (!available) {
+    private void requireDimensionType(UUID actorId, UUID ledgerId, UUID typeId) {
+        requireRole(actorId, ledgerId, VIEW_ROLES);
+        if (ledgers.findDimensionType(ledgerId, typeId).isEmpty()) {
             throw problem(404, "DIMENSION_TYPE_NOT_FOUND", "Dimension type not found",
                     "The dimension type is not available to this ledger");
         }
