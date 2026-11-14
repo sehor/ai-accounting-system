@@ -1,0 +1,247 @@
+{
+  "ledgerId": "553c6a4c-7851-4705-ba66-ab223825600f",
+  "count": 48,
+  "matchesBefore": true,
+  "cases": [
+    {
+      "case": "initial code rule",
+      "status": 200,
+      "sha256": "3447ac0db277234655802abd2ceb7034e657c63b0f3b60e66a2a1d268296d0c9"
+    },
+    {
+      "case": "change rule before child",
+      "status": 200,
+      "sha256": "180447bb1bd9ed5acfc578e7d7528881683704a9266588bab8d54eaae98f64d6"
+    },
+    {
+      "case": "restore rule before child",
+      "status": 200,
+      "sha256": "3447ac0db277234655802abd2ceb7034e657c63b0f3b60e66a2a1d268296d0c9"
+    },
+    {
+      "case": "invalid code rule",
+      "status": 422,
+      "sha256": "529600381440990279d5cb472846d8901a1dab6c428b216b20835d9b3c4bc5c7"
+    },
+    {
+      "case": "invalid name",
+      "status": 422,
+      "sha256": "255798955c9df6ca6e105f0befb1242b4240807c778ab3fffae229f1f0054a5a"
+    },
+    {
+      "case": "quantity requires unit",
+      "status": 422,
+      "sha256": "34aad153aba23f50cadfd920248b6a15e95e7e1da6cbbb05a739a50a3e729816"
+    },
+    {
+      "case": "invalid dimension",
+      "status": 422,
+      "sha256": "62eac1f0c82aad3dc354b7fa908e58be43df53c2adc3b5c3a00fc68d9ea3f3bd"
+    },
+    {
+      "case": "invalid cashflow control",
+      "status": 422,
+      "sha256": "c5b5798472ae66ca22244ca151ece3a0e3a4e9396c4161df6ad1110c37ae273f"
+    },
+    {
+      "case": "VIEWER cannot create",
+      "status": 403,
+      "sha256": "91a68ccfb35d61677cd021dc79cf62e56a9e6c1fceff468387f5fcff9986c1b9"
+    },
+    {
+      "case": "VIEWER cannot change rule",
+      "status": 403,
+      "sha256": "ecee31478e65b9e4aa7a54bb25c66132c3407c1f59b3f33de82ac889da9373dd"
+    },
+    {
+      "case": "REVIEWER cannot create",
+      "status": 403,
+      "sha256": "91a68ccfb35d61677cd021dc79cf62e56a9e6c1fceff468387f5fcff9986c1b9"
+    },
+    {
+      "case": "REVIEWER cannot change rule",
+      "status": 403,
+      "sha256": "ecee31478e65b9e4aa7a54bb25c66132c3407c1f59b3f33de82ac889da9373dd"
+    },
+    {
+      "case": "AGENT cannot create",
+      "status": 403,
+      "sha256": "91a68ccfb35d61677cd021dc79cf62e56a9e6c1fceff468387f5fcff9986c1b9"
+    },
+    {
+      "case": "AGENT cannot change rule",
+      "status": 403,
+      "sha256": "ecee31478e65b9e4aa7a54bb25c66132c3407c1f59b3f33de82ac889da9373dd"
+    },
+    {
+      "case": "editor creates parent",
+      "status": 201,
+      "sha256": "55eea815c7880da7db723aaeaad4824a97605463c786b0e29654f0097e89ccda"
+    },
+    {
+      "case": "duplicate code",
+      "status": 409,
+      "sha256": "b8e6b28e55f0cece70b80538ad2a6cb3b851cd55d550a140131c4241799b39e9"
+    },
+    {
+      "case": "rule locked by child",
+      "status": 409,
+      "sha256": "0a306229a2f2c64c86ff39900ff5d152391b3389a7a249f03e594901d50e4022"
+    },
+    {
+      "case": "next child code",
+      "status": 200,
+      "sha256": "444a1cb8262c39d18a005b13ba72add26ec75ed93e889d242de8076061e08ab0"
+    },
+    {
+      "case": "disable parent",
+      "status": 200,
+      "sha256": "b33899050644123ecea7794226aa1e2ce1bf939892f52a1c68996a6413766231"
+    },
+    {
+      "case": "inactive parent rejects child",
+      "status": 409,
+      "sha256": "da6cfd84db66d848e8bffbf82485cd07070e57e4ec21c7dd5f2f5ca6fd9e1042"
+    },
+    {
+      "case": "enable parent",
+      "status": 200,
+      "sha256": "221802b7b2141418b6a8b5d114e8be6b4d892d2d16bcc1d69b4efa07302ddf03"
+    },
+    {
+      "case": "create child",
+      "status": 201,
+      "sha256": "fe4a696aead10b6d7e13d9a9472bb2478040dc3fb33e5afd583af4d4e8bd9585"
+    },
+    {
+      "case": "EDITOR reads child",
+      "status": 200,
+      "sha256": "fe4a696aead10b6d7e13d9a9472bb2478040dc3fb33e5afd583af4d4e8bd9585"
+    },
+    {
+      "case": "VIEWER reads child",
+      "status": 200,
+      "sha256": "fe4a696aead10b6d7e13d9a9472bb2478040dc3fb33e5afd583af4d4e8bd9585"
+    },
+    {
+      "case": "VIEWER cannot update",
+      "status": 403,
+      "sha256": "b30f99482b2188c8f5e0cb5e8c816563c43cdcdbf863e0cc724a23643a200101"
+    },
+    {
+      "case": "VIEWER cannot delete",
+      "status": 403,
+      "sha256": "b30f99482b2188c8f5e0cb5e8c816563c43cdcdbf863e0cc724a23643a200101"
+    },
+    {
+      "case": "REVIEWER reads child",
+      "status": 200,
+      "sha256": "fe4a696aead10b6d7e13d9a9472bb2478040dc3fb33e5afd583af4d4e8bd9585"
+    },
+    {
+      "case": "REVIEWER cannot update",
+      "status": 403,
+      "sha256": "b30f99482b2188c8f5e0cb5e8c816563c43cdcdbf863e0cc724a23643a200101"
+    },
+    {
+      "case": "REVIEWER cannot delete",
+      "status": 403,
+      "sha256": "b30f99482b2188c8f5e0cb5e8c816563c43cdcdbf863e0cc724a23643a200101"
+    },
+    {
+      "case": "AGENT reads child",
+      "status": 200,
+      "sha256": "fe4a696aead10b6d7e13d9a9472bb2478040dc3fb33e5afd583af4d4e8bd9585"
+    },
+    {
+      "case": "AGENT cannot update",
+      "status": 403,
+      "sha256": "b30f99482b2188c8f5e0cb5e8c816563c43cdcdbf863e0cc724a23643a200101"
+    },
+    {
+      "case": "AGENT cannot delete",
+      "status": 403,
+      "sha256": "b30f99482b2188c8f5e0cb5e8c816563c43cdcdbf863e0cc724a23643a200101"
+    },
+    {
+      "case": "normal balance immutable",
+      "status": 409,
+      "sha256": "7b88899e8f2761a6642734e416683b722c4891c8be4371a42fc6ec1519323f8d"
+    },
+    {
+      "case": "template structure immutable",
+      "status": 409,
+      "sha256": "a0bd828c798c87d75950906c61c511c00cf09661467447a1e20f66aeff25e710"
+    },
+    {
+      "case": "parent with children immutable",
+      "status": 409,
+      "sha256": "821746b99c5d080fdfe3aa80f28387c043c1a53b3a6425c6ae561fac941d1a2c"
+    },
+    {
+      "case": "parent cannot be deleted",
+      "status": 409,
+      "sha256": "27291e72b14cd687fd3f4fdd3f1c594f9b51328687bd9b2ab306ec292c6457fe"
+    },
+    {
+      "case": "rename child",
+      "status": 200,
+      "sha256": "f703942324a9dacf064c8371cb0114f8ad0626bc5bfefde251ff27ed8c74ce58"
+    },
+    {
+      "case": "stale update",
+      "status": 409,
+      "sha256": "a8d0b46668b95d9c3cdb80690e35f9f04d9af613363b4dbbad7428716170c6fa"
+    },
+    {
+      "case": "DB before denied changes",
+      "status": null,
+      "sha256": "e757d645ad29f9ae0dcd89c68afd9c500904702da1f92c4cac3941351f4212d9"
+    },
+    {
+      "case": "stale delete",
+      "status": 409,
+      "sha256": "a8d0b46668b95d9c3cdb80690e35f9f04d9af613363b4dbbad7428716170c6fa"
+    },
+    {
+      "case": "DB after denied changes",
+      "status": null,
+      "sha256": "e757d645ad29f9ae0dcd89c68afd9c500904702da1f92c4cac3941351f4212d9"
+    },
+    {
+      "case": "posted core attributes locked",
+      "status": 409,
+      "sha256": "a1ec52f7037430ae85cdcf462e018e1e76cb6acec48a3fa8eb134d3a8e87adba"
+    },
+    {
+      "case": "voucher reference prevents deletion",
+      "status": 409,
+      "sha256": "272898a067fb14fe648e966af217b8cba4d620b7639ac6cca54c732937c751f8"
+    },
+    {
+      "case": "historical projection reference retains deletion guard",
+      "status": 409,
+      "sha256": "10b37d2fc618da0ec75491c9071ef4b85ede29c7fed9d01ab863ac46a1993a57"
+    },
+    {
+      "case": "create unused sibling",
+      "status": 201,
+      "sha256": "80b5f6695a670284221d1a23baefe0c1474dc8d2bae836b8728cc9fbe2f5e7ef"
+    },
+    {
+      "case": "delete unused child",
+      "status": 204,
+      "sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b"
+    },
+    {
+      "case": "deleted child missing",
+      "status": 404,
+      "sha256": "6cf260cf4fee96829f2c3c2503b05d431f2fc17fe194009e7e7acf8498008379"
+    },
+    {
+      "case": "DB final",
+      "status": null,
+      "sha256": "762dc97a6f07248d8a14b55ae90f245e2603108f6191dc2027ea29b015fddbbb"
+    }
+  ]
+}

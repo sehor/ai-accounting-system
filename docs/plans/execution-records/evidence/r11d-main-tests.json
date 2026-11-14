@@ -1,0 +1,66 @@
+{
+  "total": 11.0,
+  "health": "UP",
+  "classes": [
+    {
+      "class": "target\\classes\\com\\example\\accounting\\ledger\\internal\\application\\DefaultLedgerService.class",
+      "sha256": "48D6105FA006171E19D277C19740BF058538E027AE7138DE5094E74EC98172B2"
+    },
+    {
+      "class": "target\\classes\\com\\example\\accounting\\ledger\\internal\\application\\LedgerAccountCommands.class",
+      "sha256": "E8AFDBCA88B52FC9FB6C6BCF094B1762347D77E4B425D8B515ED07F7402AA820"
+    },
+    {
+      "class": "target\\classes\\com\\example\\accounting\\ledger\\internal\\application\\LedgerAccountCommands$ParentResolution.class",
+      "sha256": "D87999A6F00546E3E713D87F0AEB25802D5BD536F52595B42CB09AA3CC3226DD"
+    },
+    {
+      "class": "target\\classes\\com\\example\\accounting\\shared\\audit\\AuditSnapshotSerializer.class",
+      "sha256": "02FC21744CEF0495AEF63BF11B65767789626A83B6E70FC02F0602A855F0C839"
+    }
+  ],
+  "graph": {
+    "llmCost": 0,
+    "nodes": 5831,
+    "mode": "AST-only",
+    "communities": 282,
+    "edges": 18204
+  },
+  "bytecodeUnchanged": true,
+  "tests": [
+    {
+      "name": "AccountingModularityTest",
+      "errors": 0,
+      "failures": 0,
+      "tests": 1
+    },
+    {
+      "name": "LedgerAccountCommandBoundaryTest",
+      "errors": 0,
+      "failures": 0,
+      "tests": 2
+    },
+    {
+      "name": "ledger.internal.application.DefaultLedgerAccountCommandDelegationTest",
+      "errors": 0,
+      "failures": 0,
+      "tests": 3
+    },
+    {
+      "name": "ledger.internal.application.LedgerAccountCommandsAgentTest",
+      "errors": 0,
+      "failures": 0,
+      "tests": 3
+    },
+    {
+      "name": "ledger.internal.application.DefaultLedgerServiceAccountSearchTest",
+      "errors": 0,
+      "failures": 0,
+      "tests": 2
+    }
+  ],
+  "commit": "9b6d68c9b26e4842bc7f80a8ada0d9b85b711c65",
+  "backendPid": [
+    29064
+  ]
+}
