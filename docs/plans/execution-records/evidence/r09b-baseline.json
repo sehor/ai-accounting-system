@@ -1,0 +1,40 @@
+{
+  "fixture": {
+    "ledgerId": "4a857e8b-be9e-4fbd-8783-5d0221658047",
+    "accountId": "b20a5fff-f809-4504-a21d-b97a381fdf50",
+    "otherAccountId": "79508b94-351c-43f5-81b7-369d834b7e5e",
+    "dimensionTypeId": "cf57facf-5ae5-488c-81cb-bb9c82f7a347",
+    "values": [
+      "731722b3-fb36-465c-ba59-9b25680d0742",
+      "c55767d8-9634-4167-befa-837d08d3b2de",
+      "b54d1eaa-5ccc-4129-a9fc-9321f2e962b0"
+    ],
+    "templates": [
+      "bb1a8596-dda0-4fb5-ae65-dea1c78e4d0a",
+      "b96c8e72-aa81-4bc0-b916-1a4db78e6d89",
+      "fcbea541-c6a4-4637-a4cb-fcb28b4554f3",
+      "a2bb9ca6-4f4c-4dd2-8a95-d8fa7737da50"
+    ],
+    "size": 24000
+  },
+  "correctnessCasesPassed": [
+    "first",
+    "deep",
+    "last",
+    "out of range",
+    "currency",
+    "filter",
+    "empty",
+    "later opening",
+    "cross month page"
+  ],
+  "httpSampling": {
+    "completed": false,
+    "reason": "Long-range prepared query timed out after correctness checks; remaining read cancelled. Baseline requests inherited local HTTP proxy. Accepted HTTP measurements bypass environment proxies, so no numeric HTTP before/after ratio is claimed.",
+    "p99Ms": null,
+    "clientTimeoutMs": 60000,
+    "p95Ms": null,
+    "p50Ms": null,
+    "cancelledPostgresPid": 6236
+  }
+}
