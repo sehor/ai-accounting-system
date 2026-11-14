@@ -1,0 +1,28 @@
+{
+  "total": 8,
+  "remainingViolations": 0,
+  "tests": [
+    {
+      "springContext": false,
+      "tests": 1,
+      "name": "AccountingModularityTest",
+      "errors": 0,
+      "failures": 0
+    },
+    {
+      "springContext": false,
+      "tests": 3,
+      "name": "ReportingReadBoundaryTest",
+      "errors": 0,
+      "failures": 0
+    },
+    {
+      "springContext": false,
+      "tests": 4,
+      "name": "ReportFormulaLifecycleBoundaryTest",
+      "errors": 0,
+      "failures": 0
+    }
+  ],
+  "originalModuleTestUnchanged": true
+}

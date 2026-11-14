@@ -1,0 +1,151 @@
+{
+  "time": "2026-11-14T20:27:30.244408",
+  "fixture": {
+    "ledgerId": "8290be22-b456-458e-9cc0-9da3bfc5100c",
+    "accountId": "ed8a3ff8-fb38-4a1c-96f3-8d7ff74c19c4",
+    "otherAccountId": "81f73896-4892-400d-92a0-fd2e69d7f914",
+    "dimensionTypeId": "6fc8da03-34cf-40ee-91f7-7cb28a96018b",
+    "values": [
+      "cfaf89ac-df8f-41f9-81d9-caaf27281164",
+      "e8ded75b-a251-4752-831b-6ea8b9eb674a",
+      "922303e1-147a-4889-b184-e91deb72492e"
+    ],
+    "templates": [
+      "451f8c20-76db-481d-89e5-febcdfa5b7d4",
+      "6e9dd963-47e0-4817-90c3-066a1de6a054",
+      "753b3abc-d04c-4204-b057-c365381724af",
+      "ffd1567b-1368-46d9-9d56-e10fb521924a"
+    ],
+    "size": 120
+  },
+  "count": 18,
+  "matchesBefore": true,
+  "cases": [
+    {
+      "case": "disabled dynamic balance-sheet",
+      "status": 200,
+      "cacheControl": "no-store",
+      "balanceSource": "projection",
+      "bodySha256": "375c040540d6f5fb504a4f14a3fcbe57498ca39e3256f1eee080bc80da0340f1"
+    },
+    {
+      "case": "disabled statutory balance-sheet",
+      "status": 200,
+      "cacheControl": "no-store",
+      "balanceSource": "projection",
+      "bodySha256": "6770c6d2e2eb92b8390d3a3822995223e62d77939ba3664ccc9e2a29b1ffd6dd"
+    },
+    {
+      "case": "disabled dynamic income-statement",
+      "status": 200,
+      "cacheControl": "no-store",
+      "balanceSource": "projection",
+      "bodySha256": "a2ce20066d6397bec4d8cee2d394c49879b5e36afa5f1c8e90bed894c8ebc894"
+    },
+    {
+      "case": "disabled statutory income-statement",
+      "status": 200,
+      "cacheControl": "no-store",
+      "balanceSource": "projection",
+      "bodySha256": "a3359c4f68cb00262c6f39fadd5852ee7068c365ae0507326d0c462b46b7cfbe"
+    },
+    {
+      "case": "disabled cash flow FORMULA",
+      "status": 200,
+      "cacheControl": "no-store",
+      "balanceSource": "projection",
+      "bodySha256": "f722e491d032ce8b2f7fa55dfb04a7aa6c11d0c868facbaebe8e1b32c8b4c27c"
+    },
+    {
+      "case": "disabled cash flow VOUCHER",
+      "status": 200,
+      "cacheControl": "no-store",
+      "balanceSource": "projection",
+      "bodySha256": "6507f26de25bd257035baacfc4c956572cba6be1935ceb065b2dc00c0e66b06a"
+    },
+    {
+      "case": "disabled invalid cash flow source",
+      "status": 422,
+      "cacheControl": "no-cache, no-store, max-age=0, must-revalidate",
+      "balanceSource": null,
+      "bodySha256": "29db1bd7dae2421b915873a203bdd2bb19e830bd4cb55a60c2ced0bcb688d033"
+    },
+    {
+      "case": "enabled dynamic balance-sheet",
+      "status": 200,
+      "cacheControl": "no-store",
+      "balanceSource": "projection",
+      "bodySha256": "375c040540d6f5fb504a4f14a3fcbe57498ca39e3256f1eee080bc80da0340f1"
+    },
+    {
+      "case": "enabled statutory balance-sheet",
+      "status": 200,
+      "cacheControl": "no-store",
+      "balanceSource": "projection",
+      "bodySha256": "6770c6d2e2eb92b8390d3a3822995223e62d77939ba3664ccc9e2a29b1ffd6dd"
+    },
+    {
+      "case": "enabled dynamic income-statement",
+      "status": 200,
+      "cacheControl": "no-store",
+      "balanceSource": "projection",
+      "bodySha256": "a2ce20066d6397bec4d8cee2d394c49879b5e36afa5f1c8e90bed894c8ebc894"
+    },
+    {
+      "case": "enabled statutory income-statement",
+      "status": 200,
+      "cacheControl": "no-store",
+      "balanceSource": "projection",
+      "bodySha256": "a3359c4f68cb00262c6f39fadd5852ee7068c365ae0507326d0c462b46b7cfbe"
+    },
+    {
+      "case": "enabled cash flow FORMULA",
+      "status": 200,
+      "cacheControl": "no-store",
+      "balanceSource": "projection",
+      "bodySha256": "f722e491d032ce8b2f7fa55dfb04a7aa6c11d0c868facbaebe8e1b32c8b4c27c"
+    },
+    {
+      "case": "enabled cash flow VOUCHER",
+      "status": 200,
+      "cacheControl": "no-store",
+      "balanceSource": "projection",
+      "bodySha256": "6507f26de25bd257035baacfc4c956572cba6be1935ceb065b2dc00c0e66b06a"
+    },
+    {
+      "case": "enabled invalid cash flow source",
+      "status": 422,
+      "cacheControl": "no-cache, no-store, max-age=0, must-revalidate",
+      "balanceSource": null,
+      "bodySha256": "29db1bd7dae2421b915873a203bdd2bb19e830bd4cb55a60c2ced0bcb688d033"
+    },
+    {
+      "case": "published BALANCE_SHEET",
+      "status": 200,
+      "cacheControl": "no-cache, no-store, max-age=0, must-revalidate",
+      "balanceSource": null,
+      "bodySha256": "4d2f4c3ac307688c7d9f7faa57e72339d48ef10eb89ff4492c0536dd4a151e5e"
+    },
+    {
+      "case": "published INCOME_STATEMENT",
+      "status": 200,
+      "cacheControl": "no-cache, no-store, max-age=0, must-revalidate",
+      "balanceSource": null,
+      "bodySha256": "3e451de3ddae31e37020be39e1e7ac04b905df093287da81c744127065386dfd"
+    },
+    {
+      "case": "published CASH_FLOW",
+      "status": 200,
+      "cacheControl": "no-cache, no-store, max-age=0, must-revalidate",
+      "balanceSource": null,
+      "bodySha256": "277352469fc4b06e0a77662e3352258843cc3226023e396b9563a0c2b78d53fb"
+    },
+    {
+      "case": "enabled voucher missing classification",
+      "status": 422,
+      "cacheControl": "no-cache, no-store, max-age=0, must-revalidate",
+      "balanceSource": null,
+      "bodySha256": "ac2b48a2824f63a6c4d47ebda0e689647c02204d59726a6e0f55f74266396629"
+    }
+  ]
+}
