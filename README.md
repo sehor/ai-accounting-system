@@ -30,15 +30,17 @@ Spring 集成测试和余额基准测试默认使用 `jdbc:postgresql://127.0.0.
 
 健康检查：`GET http://127.0.0.1:8080/actuator/health`。
 
-### 后端热更新
+### 后端更新与验证
 
-`pom.xml` 已加入 `spring-boot-devtools`。使用 `.\mvnw.cmd spring-boot:run` 或 `.\start-backend.ps1` 启动后：
+常规后端保持运行，测试和编译不会自动重启服务。`pom.xml` 在启动 JVM 时禁用 DevTools restart，避免启动失败后文件监听线程累积。
+
+只检查编译时运行：
 
 ```powershell
 .\mvnw.cmd -q -DskipTests compile
 ```
 
-编译完成后，devtools 会检测到 `target/classes` 变化并自动重启后端，不需要手动重启服务。生产打包时该依赖会被 Spring Boot Maven 插件默认排除，不会进入最终 jar。
+需要将一批源码变更应用到运行中的后端时，执行一次 `.\start-backend.ps1`，等待服务就绪后复用 8080 验证受影响接口；无需逐测试重启。生产打包仍由 Spring Boot Maven 插件默认排除 devtools。
 
 ### 快速启动或重启本地服务
 

@@ -129,6 +129,10 @@
                 <groupId>org.springframework.boot</groupId>
                 <artifactId>spring-boot-maven-plugin</artifactId>
                 <configuration>
+                    <!-- Disable restart before DevTools initializes; tests/compilation must not restart the service. -->
+                    <systemPropertyVariables>
+                        <spring.devtools.restart.enabled>false</spring.devtools.restart.enabled>
+                    </systemPropertyVariables>
                     <profiles>
                         <profile>local</profile>
                     </profiles>
