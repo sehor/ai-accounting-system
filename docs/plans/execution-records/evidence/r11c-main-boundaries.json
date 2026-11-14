@@ -1,0 +1,79 @@
+{
+  "commit": "b1bb607e222fa01383cf4f3f125ea0a9820f3f21",
+  "graph": {
+    "communities": 289,
+    "mode": "AST-only",
+    "edges": 18017,
+    "llmCost": 0,
+    "nodes": 5782
+  },
+  "classes": [
+    {
+      "sha256": "A9F108A73349D9660BF2A44C206E6EEB45414643C8B0C0C0C97AA4906E726AB8",
+      "class": "target\\classes\\com\\example\\accounting\\ledger\\internal\\port\\AccountManagementRepository.class"
+    },
+    {
+      "sha256": "D2863300B056F64B106828C20C525C925B9CB54E42053C343187269D1E250262",
+      "class": "target\\classes\\com\\example\\accounting\\ledger\\internal\\port\\AccountManagementRepository$AccountDimensionRequirementSeed.class"
+    },
+    {
+      "sha256": "12D97C00647BB3F03134B0F747C6AF08166C68E0263752B4BAB6EDE60ECB1002",
+      "class": "target\\classes\\com\\example\\accounting\\ledger\\internal\\port\\AccountManagementRepository$ReconstructAccountSeed.class"
+    },
+    {
+      "sha256": "5A2FB83CA7CCBC6C8B5AC4952F7D3BE79DB63F851470B891CF160927CC62A2BD",
+      "class": "target\\classes\\com\\example\\accounting\\ledger\\internal\\port\\AccountManagementRepository$ReconstructResult.class"
+    },
+    {
+      "sha256": "2129CBD57639D6896D9560F0FEDC72023A2040B0A4C596685C2D0C7F5253D300",
+      "class": "target\\classes\\com\\example\\accounting\\ledger\\internal\\persistence\\JdbcAccountManagementRepository.class"
+    },
+    {
+      "sha256": "D93965E663C664540D17862EC56EF717327CD9B5A5A91CBD59F6695CB1B731CE",
+      "class": "target\\classes\\com\\example\\accounting\\ledger\\AccountExchangeService.class"
+    },
+    {
+      "sha256": "1059970EF0E802EFD3423382C7B47B54BF77E8458B2E0D8CB875AE6D9D2A6EFB",
+      "class": "target\\classes\\com\\example\\accounting\\ledger\\internal\\application\\DefaultLedgerService.class"
+    },
+    {
+      "sha256": "EFC6B51230F99527C737E35C6A7FF3F4F6224C443FC467E20893D71F5E924D01",
+      "class": "target\\classes\\com\\example\\accounting\\ledger\\internal\\application\\CashFlowTemplateProvisioner.class"
+    },
+    {
+      "sha256": "22232A8D5C57A53C7543F866378BAAF1867059FD37419CC4E530FCF9D26FCBA3",
+      "class": "target\\classes\\com\\example\\accounting\\ledger\\internal\\application\\DefaultLedgerReportSettingsReader.class"
+    }
+  ],
+  "health": "UP",
+  "bytecodeUnchanged": true,
+  "tests": [
+    {
+      "name": "AccountingModularityTest",
+      "failures": 0,
+      "errors": 0,
+      "tests": 1
+    },
+    {
+      "name": "AccountPersistenceBoundaryTest",
+      "failures": 0,
+      "errors": 0,
+      "tests": 2
+    },
+    {
+      "name": "ReportFormulaLifecycleBoundaryTest",
+      "failures": 0,
+      "errors": 0,
+      "tests": 4
+    },
+    {
+      "name": "ReportingReadBoundaryTest",
+      "failures": 0,
+      "errors": 0,
+      "tests": 3
+    }
+  ],
+  "backendPid": [
+    25520
+  ]
+}
