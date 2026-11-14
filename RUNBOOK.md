@@ -10,6 +10,8 @@ $env:STORAGE_ROOT="./data/files"
 
 `spring-boot:run` 自动启用仅供本地开发的 `local` profile。Flyway 启动时自动迁移 `ai-accounting`。OpenAPI JSON 为 `/v1/openapi.json`，MCP 默认使用 Streamable HTTP。
 
+服务更新和测试复用方式见 [README 的后端更新与验证](README.md#后端更新与验证)。
+
 生产环境使用 OIDC JWT，关闭 `LOCAL_USER_HEADER_ENABLED`，并通过部署环境注入数据库密码、附件目录和 MCP 协议配置。
 
 备份检查：

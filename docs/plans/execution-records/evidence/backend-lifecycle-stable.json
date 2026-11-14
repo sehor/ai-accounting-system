@@ -1,0 +1,46 @@
+{
+  "time": "2026-11-14T08:28:24.5363040+08:00",
+  "restartSystemProperty": "spring.devtools.restart.enabled=false",
+  "processId": 15180,
+  "compileCycles": 2,
+  "passedUnitTests": 9,
+  "springTestContextStarted": false,
+  "snapshots": [
+    {
+      "phase": "initial",
+      "processId": 15180,
+      "watcherThreads": 0,
+      "applicationStarts": 1,
+      "health": "UP",
+      "adminHttpStatus": 200
+    },
+    {
+      "phase": "compile-1",
+      "processId": 15180,
+      "watcherThreads": 0,
+      "applicationStarts": 1,
+      "health": "UP",
+      "adminHttpStatus": 200
+    },
+    {
+      "phase": "compile-2",
+      "processId": 15180,
+      "watcherThreads": 0,
+      "applicationStarts": 1,
+      "health": "UP",
+      "adminHttpStatus": 200
+    },
+    {
+      "phase": "after-unit-tests",
+      "processId": 15180,
+      "watcherThreads": 0,
+      "applicationStarts": 1,
+      "health": "UP",
+      "adminHttpStatus": 200
+    }
+  ],
+  "idleSampleMs": 5006.31,
+  "idleCpuMs": 15.62,
+  "idleCpuPercent": 0.052,
+  "logicalProcessors": 6
+}
