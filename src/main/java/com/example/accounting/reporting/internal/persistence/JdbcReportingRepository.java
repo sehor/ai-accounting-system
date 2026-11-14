@@ -983,87 +983,121 @@ public class JdbcReportingRepository implements ReportingRepository {
             parameters.add(currency);
         }
         String filterClause = dimensionFilterClause(
-                dimensionFilters, "combination.ledger_id", "combination.id", parameters);
-        parameters.add(ledgerId);
-        parameters.add(accountId);
-        parameters.add(range.periodFrom());
+                dimensionFilters, "(select ledger_id from query_scope)", "line.combination_id", parameters);
         parameters.add(pageSize);
         parameters.add((long) (page - 1) * pageSize);
         Map<UUID, MutableDimensionLedgerEntry> entries = new LinkedHashMap<>();
         long[] totalItems = {0};
+        // Materializing the scoped vouchers prevents a generic plan from rescanning an entire
+        // period for every account line. Monthly openings are gross debit/credit checkpoints,
+        // so only the within-month prefix and the current page need cumulative computation.
         jdbc.query("""
-                with facts as (
-                    select voucher.id voucher_id, voucher.voucher_number, voucher.voucher_date,
-                        line.line_no, line.id line_id, account.id account_id, account.code account_code,
-                        account.name account_name, combination.id combination_id, combination.dimension_key,
-                        combination.kind combination_kind, line.currency, line.side,
-                        case when line.side = 'DEBIT' then line.original_amount else 0 end original_debit,
-                        case when line.side = 'CREDIT' then line.original_amount else 0 end original_credit,
-                        case when line.side = 'DEBIT' then line.base_amount else 0 end base_debit,
-                        case when line.side = 'CREDIT' then line.base_amount else 0 end base_credit
-                    from voucher_line line
-                    join voucher on voucher.ledger_id = line.ledger_id and voucher.id = line.voucher_id
+                with query_scope as (
+                    select ?::uuid ledger_id, ?::uuid account_id, ?::text period_from, ?::text period_to
+                ), selected_vouchers as materialized (
+                    select voucher.ledger_id, voucher.id voucher_id, voucher.period_id,
+                        voucher.voucher_number, voucher.voucher_date,
+                        case when voucher.voucher_number ~ '^[0-9]+$'
+                            then voucher.voucher_number::numeric else 0 end voucher_sort_number
+                    from voucher
                     join accounting_period period on period.ledger_id = voucher.ledger_id and period.id = voucher.period_id
-                    join ledger_account account on account.ledger_id = line.ledger_id and account.id = line.account_id
-                    left join lateral (
-                        select fallback.id
-                        from dimension_combination fallback
-                        where line.dimension_combination_id is null and fallback.ledger_id = line.ledger_id
-                          and fallback.canonical_key = 'v1;' || coalesce((
-                              select string_agg(member.dimension_type_id::text || '=' || member.dimension_value_id::text,
-                                  ';' order by member.dimension_type_id::text) || ';'
-                              from voucher_line_dimension member
-                              where member.ledger_id = line.ledger_id and member.voucher_line_id = line.id
-                          ), '')
-                    ) fallback on true
-                    join dimension_combination combination
-                      on combination.ledger_id = line.ledger_id
-                     and combination.id = coalesce(line.dimension_combination_id, fallback.id)
-                    where voucher.ledger_id = ? and line.account_id = ?
-                      and period.period_code between ? and ?
-                      and voucher.status = 'POSTED' and voucher.deleted_at is null
-                """ + currencyClause + filterClause + """
-                ), openings as (
-                    select balance.dimension_combination_id, balance.currency,
-                        balance.opening_debit_original, balance.opening_credit_original,
-                        balance.opening_debit_base, balance.opening_credit_base
-                    from dimension_period_balance balance
-                    join accounting_period period
-                      on period.ledger_id = balance.ledger_id and period.id = balance.period_id
-                    where balance.ledger_id = ? and balance.account_id = ? and period.period_code = ?
+                    where voucher.ledger_id = (select ledger_id from query_scope)
+                        and period.period_code between (select period_from from query_scope) and (select period_to from query_scope)
+                        and voucher.status = 'POSTED' and voucher.deleted_at is null
+                ), raw_facts as (
+                    select voucher.voucher_id, voucher.period_id, voucher.voucher_date,
+                        voucher.voucher_number, voucher.voucher_sort_number, line.line_no, line.id line_id,
+                        coalesce(line.dimension_combination_id, (
+                            select fallback.id from dimension_combination fallback
+                            where fallback.ledger_id = line.ledger_id
+                              and fallback.canonical_key = 'v1;' || coalesce((
+                                  select string_agg(member.dimension_type_id::text || '=' || member.dimension_value_id::text,
+                                      ';' order by member.dimension_type_id::text) || ';'
+                                  from voucher_line_dimension member
+                                  where member.ledger_id = line.ledger_id and member.voucher_line_id = line.id
+                              ), '')
+                        )) combination_id, line.currency, line.side, line.original_amount, line.base_amount
+                    from selected_vouchers voucher
+                    join lateral (
+                        select * from voucher_line where voucher_id = voucher.voucher_id offset 0
+                    ) line on line.ledger_id = voucher.ledger_id
+                    where line.account_id = (select account_id from query_scope)
+                """ + currencyClause + """
+                ), facts as materialized (
+                    select * from raw_facts line where line.combination_id is not null
+                """ + filterClause + """
                 ), counted as (
                     select count(*) total_items from facts
-                ), running as (
-                    select facts.*,
-                        coalesce(openings.opening_debit_original, 0) + sum(original_debit)
-                            over (partition by facts.combination_id, facts.currency
-                            order by voucher_date, voucher_number, line_no, line_id) running_original_debit,
-                        coalesce(openings.opening_credit_original, 0) + sum(original_credit)
-                            over (partition by facts.combination_id, facts.currency
-                            order by voucher_date, voucher_number, line_no, line_id) running_original_credit,
-                        coalesce(openings.opening_debit_base, 0) + sum(base_debit)
-                            over (partition by facts.combination_id, facts.currency
-                            order by voucher_date, voucher_number, line_no, line_id) running_base_debit,
-                        coalesce(openings.opening_credit_base, 0) + sum(base_credit)
-                            over (partition by facts.combination_id, facts.currency
-                            order by voucher_date, voucher_number, line_no, line_id) running_base_credit
-                    from facts
-                    left join openings on openings.dimension_combination_id = facts.combination_id
-                        and openings.currency = facts.currency
-                ), paged as (
-                    select * from running
-                    order by voucher_date, voucher_number, line_no, line_id
+                ), paged_ids as materialized (
+                    select line_id from facts
+                    order by voucher_date, voucher_sort_number, voucher_number, line_no, line_id
                     limit ? offset ?
+                ), paged as materialized (
+                    select facts.*,
+                        case when side = 'DEBIT' then original_amount else 0 end original_debit,
+                        case when side = 'CREDIT' then original_amount else 0 end original_credit,
+                        case when side = 'DEBIT' then base_amount else 0 end base_debit,
+                        case when side = 'CREDIT' then base_amount else 0 end base_credit
+                    from facts where line_id = any(array(select line_id from paged_ids))
+                ), page_keys as (
+                    select distinct on (period_id, combination_id, currency)
+                        period_id, combination_id, currency, voucher_date, voucher_sort_number,
+                        voucher_number, line_no, line_id
+                    from paged
+                    order by period_id, combination_id, currency,
+                        voucher_date, voucher_sort_number, voucher_number, line_no, line_id
+                ), prefixes as (
+                    select key.period_id, key.combination_id, key.currency,
+                        coalesce(sum(case when prior.side = 'DEBIT' then prior.original_amount else 0 end), 0) original_debit,
+                        coalesce(sum(case when prior.side = 'CREDIT' then prior.original_amount else 0 end), 0) original_credit,
+                        coalesce(sum(case when prior.side = 'DEBIT' then prior.base_amount else 0 end), 0) base_debit,
+                        coalesce(sum(case when prior.side = 'CREDIT' then prior.base_amount else 0 end), 0) base_credit
+                    from page_keys key
+                    left join facts prior on prior.period_id = key.period_id
+                        and prior.combination_id = key.combination_id and prior.currency = key.currency
+                        and (prior.voucher_date, prior.voucher_sort_number, prior.voucher_number, prior.line_no, prior.line_id)
+                            < (key.voucher_date, key.voucher_sort_number, key.voucher_number, key.line_no, key.line_id)
+                    group by key.period_id, key.combination_id, key.currency
+                ), openings as (
+                    select balance.* from dimension_period_balance balance
+                    join page_keys key on key.period_id = balance.period_id
+                        and key.combination_id = balance.dimension_combination_id and key.currency = balance.currency
+                    where balance.ledger_id = (select ledger_id from query_scope)
+                        and balance.account_id = (select account_id from query_scope)
+                ), running as (
+                    select paged.*,
+                        coalesce(openings.opening_debit_original, 0) + prefixes.original_debit
+                            + sum(paged.original_debit) over page_window running_original_debit,
+                        coalesce(openings.opening_credit_original, 0) + prefixes.original_credit
+                            + sum(paged.original_credit) over page_window running_original_credit,
+                        coalesce(openings.opening_debit_base, 0) + prefixes.base_debit
+                            + sum(paged.base_debit) over page_window running_base_debit,
+                        coalesce(openings.opening_credit_base, 0) + prefixes.base_credit
+                            + sum(paged.base_credit) over page_window running_base_credit
+                    from paged
+                    join prefixes on prefixes.period_id = paged.period_id
+                        and prefixes.combination_id = paged.combination_id and prefixes.currency = paged.currency
+                    left join openings on openings.period_id = paged.period_id
+                        and openings.dimension_combination_id = paged.combination_id and openings.currency = paged.currency
+                    window page_window as (partition by paged.period_id, paged.combination_id, paged.currency
+                        order by voucher_date, voucher_sort_number, voucher_number, line_no, line_id
+                        rows between unbounded preceding and current row)
                 )
-                select paged.*, counted.total_items,
+                select running.*, counted.total_items, account.id account_id,
+                    account.code account_code, account.name account_name,
+                    combination.dimension_key, combination.kind combination_kind,
                     member.dimension_type_id, member.dimension_value_id,
                     member.dimension_type_code, member.dimension_type_name,
                     member.dimension_value_code, member.dimension_value_name
                 from counted
-                left join paged on true
+                left join running on true
+                left join ledger_account account on account.ledger_id = (select ledger_id from query_scope)
+                    and account.id = (select account_id from query_scope)
+                left join dimension_combination combination
+                  on combination.ledger_id = (select ledger_id from query_scope) and combination.id = running.combination_id
                 left join dimension_combination_member member
-                  on member.ledger_id = ? and member.combination_id = paged.combination_id
-                order by voucher_date, voucher_number, line_no, line_id, member.dimension_type_id
+                  on member.ledger_id = (select ledger_id from query_scope) and member.combination_id = running.combination_id
+                order by voucher_date, voucher_sort_number, voucher_number, line_no, line_id, member.dimension_type_id
                 """, (org.springframework.jdbc.core.ResultSetExtractor<Void>) rs -> {
             while (rs.next()) {
                 totalItems[0] = rs.getLong("total_items");
@@ -1089,7 +1123,7 @@ public class JdbcReportingRepository implements ReportingRepository {
                 addDimension(rs, entry.dimensions);
             }
             return null;
-        }, append(parameters, ledgerId));
+        }, parameters.toArray());
         return new DimensionLedgerEntryPage(entries.values().stream().map(MutableDimensionLedgerEntry::freeze).toList(),
                 totalItems[0]);
     }
