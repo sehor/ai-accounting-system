@@ -1,0 +1,45 @@
+{
+  "time": "2026-11-14T17:53:54.278016",
+  "fixture": {
+    "ledgerId": "6d9eb4b1-2941-4814-bee3-e3b1d0e04c15",
+    "accountId": "cfa9b531-bdcd-40d3-87c8-6d2e1f74539e",
+    "otherAccountId": "8ad9f617-8a1c-49c1-b95a-9d3cf81a2e76",
+    "dimensionTypeId": "83b6e189-6ed5-4dbf-9a17-772b002fbabc",
+    "values": [
+      "0f0b651b-d9bb-4cf3-bc02-e9027b630b2e",
+      "e67a2299-c461-431a-8d37-3f8af8a32543",
+      "4e230d4a-096d-4304-b367-f9dc63efb0de"
+    ],
+    "templates": [
+      "f58fb715-bbd7-4325-a10f-660d1edca872",
+      "1e9a5373-1710-4fd9-bba0-12339b12cf9b",
+      "a7e8eadf-0c08-49c8-8358-230609458beb",
+      "2e1373cd-b627-44c7-88a4-0e4fbd05c022"
+    ],
+    "size": 1200
+  },
+  "checks": [
+    "ordinary page order, totals, opening and running balances match independent facts",
+    "numeric 1/2/10 and 64 digit voucher numbers fit cache and page ordering",
+    "historical amount replacement invalidates only matching accounts/months; future openings update without cache rebuild",
+    "summary edit invalidates only matching accounts/months; future openings update without cache rebuild",
+    "historical deletion invalidates only matching accounts/months; future openings update without cache rebuild",
+    "expired state held by another reader/builder is skipped without blocking",
+    "expired unlocked state is removed and subsequent query rebuilds exact facts",
+    "78 intervals stay within state/row budget and evicted interval recovers",
+    "two concurrently created ranges serialize pruning and finish within capacity",
+    "oversized cache is not retained; a waiting reader atomically recreates it and returns exact facts",
+    "parent ledgers follow descendants; reparenting invalidates old and new ancestor caches"
+  ],
+  "count": 11,
+  "states": 32,
+  "rows": 11000,
+  "finalStates": 32,
+  "finalRows": 9609,
+  "oversizedFixtureCacheRows": 100105,
+  "twoReaderTotals": [
+    100105,
+    104
+  ],
+  "afterConcurrentBuildersStates": 32
+}
