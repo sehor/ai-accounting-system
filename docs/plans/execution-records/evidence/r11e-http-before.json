@@ -1,0 +1,152 @@
+{
+  "ledgerId": "15446a3c-7d7d-41e9-93c8-3f6fd724b095",
+  "count": 29,
+  "matchesBefore": false,
+  "cases": [
+    {
+      "case": "initial periods",
+      "status": 200,
+      "sha256": "06920d0c2a1e9a4d0b4df352daac85e2a0aa34073fe609ebf734875eeeeb8600"
+    },
+    {
+      "case": "EDITOR close forbidden",
+      "status": 403,
+      "sha256": "e9a1f81e3086d25af50102553d44439a9a07f6bf37b99237419b271d20503e3e"
+    },
+    {
+      "case": "EDITOR reopen forbidden",
+      "status": 403,
+      "sha256": "5ffbfae961fecd0265d4775a380734a3c2c87bb77bd5a586aca6150d435c9549"
+    },
+    {
+      "case": "EDITOR no-op extend forbidden",
+      "status": 403,
+      "sha256": "66d798f15c81d1c1e184aa756d4330426afad64dc01e728e3961b74f751446cf"
+    },
+    {
+      "case": "VIEWER close forbidden",
+      "status": 403,
+      "sha256": "e9a1f81e3086d25af50102553d44439a9a07f6bf37b99237419b271d20503e3e"
+    },
+    {
+      "case": "VIEWER reopen forbidden",
+      "status": 403,
+      "sha256": "5ffbfae961fecd0265d4775a380734a3c2c87bb77bd5a586aca6150d435c9549"
+    },
+    {
+      "case": "VIEWER no-op extend forbidden",
+      "status": 403,
+      "sha256": "66d798f15c81d1c1e184aa756d4330426afad64dc01e728e3961b74f751446cf"
+    },
+    {
+      "case": "AGENT close forbidden",
+      "status": 403,
+      "sha256": "e9a1f81e3086d25af50102553d44439a9a07f6bf37b99237419b271d20503e3e"
+    },
+    {
+      "case": "AGENT reopen forbidden",
+      "status": 403,
+      "sha256": "5ffbfae961fecd0265d4775a380734a3c2c87bb77bd5a586aca6150d435c9549"
+    },
+    {
+      "case": "AGENT no-op extend forbidden",
+      "status": 403,
+      "sha256": "66d798f15c81d1c1e184aa756d4330426afad64dc01e728e3961b74f751446cf"
+    },
+    {
+      "case": "missing period",
+      "status": 404,
+      "sha256": "eaf6f8f345e085359bb26ba34793eea4bc3ab03fa095bc417a3fe835ade49c75"
+    },
+    {
+      "case": "blank reason",
+      "status": 400,
+      "sha256": "c3744b428f8c66cca87614ff6c2b1f7289d9a99a3331d61f94563c86dfe17cf6"
+    },
+    {
+      "case": "close order protected",
+      "status": 409,
+      "sha256": "771c04d894ab0fb78565817dd3d89929c03ef9fbad519ca11b23b452991f832b"
+    },
+    {
+      "case": "reopen open period",
+      "status": 409,
+      "sha256": "cf57d0492e675153fed077d9e95928298d24c66ea816ab005202e4f4d268555d"
+    },
+    {
+      "case": "close first",
+      "status": 200,
+      "sha256": "19c132d26b8ed41c94de32a9e0f0d9db229fd3e362e227bbaaf5851a6633510a"
+    },
+    {
+      "case": "double close",
+      "status": 409,
+      "sha256": "5dfa2daa8c387b2ef352c7036eec154931608d765cab30665f2330f6c8baddbf"
+    },
+    {
+      "case": "close second",
+      "status": 200,
+      "sha256": "5e6d32ea3d635ef412cf5a2793ece87d02238f29c98c931abe4e82fb6975c898"
+    },
+    {
+      "case": "reopen order protected",
+      "status": 409,
+      "sha256": "ac38523e3da2d75d2ddda253ec4e857ab8555743d3b4adeef9b7283999de078e"
+    },
+    {
+      "case": "DB closed",
+      "status": null,
+      "sha256": "2fb156930d311fdc52d620be5f413f8b0a8e6a07675fe9cc9adce69b4f39c4b6"
+    },
+    {
+      "case": "reopen second",
+      "status": 200,
+      "sha256": "8a78a0fc6c9d6aefad2feda30a347529db83744d5e0b80ac4cdb7e19a17a75b9"
+    },
+    {
+      "case": "reopen first",
+      "status": 200,
+      "sha256": "ad74b987dad814015d346128dc6f6af37280eadaafe4163347f6dd52720b5614"
+    },
+    {
+      "case": "DB reopened",
+      "status": null,
+      "sha256": "fdb9878e28975deb8c675e885944b9bd09e795c966a44b7ef66df14f03569eb3"
+    },
+    {
+      "case": "no-op extension",
+      "status": 200,
+      "sha256": "06920d0c2a1e9a4d0b4df352daac85e2a0aa34073fe609ebf734875eeeeb8600"
+    },
+    {
+      "case": "extend next year",
+      "status": 200,
+      "sha256": "86cdfa67b5328eec4785be0b56e5fd1b3debc320c243533583b62496b677aeb2"
+    },
+    {
+      "case": "idempotent extension",
+      "status": 200,
+      "sha256": "86cdfa67b5328eec4785be0b56e5fd1b3debc320c243533583b62496b677aeb2"
+    },
+    {
+      "case": "bad month",
+      "status": 400,
+      "sha256": "bc58c92ea883efe0e1df568b79ec06872adb1337b4ebc4fb7619ca240a9bd26a"
+    },
+    {
+      "case": "too large",
+      "status": 422,
+      "sha256": "48f3bc35aaa0bd4f846f9046c65a6cee3f822a76192e36ff027d49fe029a55e2"
+    },
+    {
+      "case": "concurrent extension",
+      "status": 200,
+      "sha256": "9a6d5949d65dfb7a01b976a77406f0967c495f536a371b733dba65062af1c2e4"
+    },
+    {
+      "case": "DB extended",
+      "status": null,
+      "sha256": "83e482a402a5150967fdad75caadf6dac885d1d44c19f3f79527ffb1626b0db0"
+    }
+  ]
+}

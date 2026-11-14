@@ -1,0 +1,54 @@
+{
+  "total": 18.0,
+  "tests": [
+    {
+      "failures": 0,
+      "tests": 1,
+      "name": "AccountingModularityTest",
+      "errors": 0,
+      "springContext": false
+    },
+    {
+      "failures": 0,
+      "tests": 2,
+      "name": "LedgerPeriodCommandBoundaryTest",
+      "errors": 0,
+      "springContext": false
+    },
+    {
+      "failures": 0,
+      "tests": 2,
+      "name": "ledger.internal.application.LedgerPeriodCommandsGuardTest",
+      "errors": 0,
+      "springContext": false
+    },
+    {
+      "failures": 0,
+      "tests": 6,
+      "name": "ledger.internal.application.DefaultLedgerAccountCommandDelegationTest",
+      "errors": 0,
+      "springContext": false
+    },
+    {
+      "failures": 0,
+      "tests": 2,
+      "name": "LedgerAccountCommandBoundaryTest",
+      "errors": 0,
+      "springContext": false
+    },
+    {
+      "failures": 0,
+      "tests": 3,
+      "name": "ledger.internal.application.LedgerAccountCommandsAgentTest",
+      "errors": 0,
+      "springContext": false
+    },
+    {
+      "failures": 0,
+      "tests": 2,
+      "name": "ledger.internal.application.DefaultLedgerServiceAccountSearchTest",
+      "errors": 0,
+      "springContext": false
+    }
+  ]
+}

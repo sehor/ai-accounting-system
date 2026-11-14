@@ -1,0 +1,17 @@
+{
+  "ledgerId": "414472d9-99a6-4e8c-8459-ad484b449f53",
+  "checks": [
+    {
+      "action": "CLOSE",
+      "allFactsExactlyUnchanged": true,
+      "status": 500
+    },
+    {
+      "action": "APPEND",
+      "allFactsExactlyUnchanged": true,
+      "status": 500
+    }
+  ],
+  "count": 2,
+  "injectionCleaned": true
+}

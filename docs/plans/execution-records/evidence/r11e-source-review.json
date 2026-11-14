@@ -1,0 +1,13 @@
+{
+  "baseline": "52e5d59",
+  "movedOrCopiedBodiesUnchanged": 5,
+  "remainingBodiesUnchanged": 66,
+  "normalization": [
+    "whitespace",
+    "owner check/ledger lock/recheck retained in facade"
+  ],
+  "otherChanges": [
+    "facade delegates three commands",
+    "guard provider moves to command constructor, remains lazy"
+  ]
+}

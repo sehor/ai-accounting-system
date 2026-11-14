@@ -1,0 +1,11 @@
+{
+  "baseline": "52e5d59",
+  "publicCommands": [
+    "extendPeriods",
+    "closePeriod",
+    "reopenPeriod"
+  ],
+  "privateWorkflow": "changePeriod",
+  "facadeOwnerLockRecheckRetained": true,
+  "guardResolution": "ObjectProvider retained in command component, no eager dependency"
+}
