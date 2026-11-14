@@ -1,0 +1,90 @@
+{
+  "baseline": "720d78d",
+  "test": "AccountingModularityTest",
+  "passed": false,
+  "nonExposedReferences": 599,
+  "types": [
+    {
+      "type": "com.example.accounting.ledger.formula.FormulaParser",
+      "references": 25
+    },
+    {
+      "type": "com.example.accounting.ledger.formula.ReportFormulaDefinition",
+      "references": 138
+    },
+    {
+      "type": "com.example.accounting.ledger.formula.ReportFormulaDefinition$AccountAmountExpression",
+      "references": 32
+    },
+    {
+      "type": "com.example.accounting.ledger.formula.ReportFormulaDefinition$AccountReference",
+      "references": 31
+    },
+    {
+      "type": "com.example.accounting.ledger.formula.ReportFormulaDefinition$AmountBasis",
+      "references": 16
+    },
+    {
+      "type": "com.example.accounting.ledger.formula.ReportFormulaDefinition$CashFlowDirection",
+      "references": 9
+    },
+    {
+      "type": "com.example.accounting.ledger.formula.ReportFormulaDefinition$CashFlowItemAmountExpression",
+      "references": 33
+    },
+    {
+      "type": "com.example.accounting.ledger.formula.ReportFormulaDefinition$CheckColumn",
+      "references": 1
+    },
+    {
+      "type": "com.example.accounting.ledger.formula.ReportFormulaDefinition$ColumnPolicy",
+      "references": 6
+    },
+    {
+      "type": "com.example.accounting.ledger.formula.ReportFormulaDefinition$DetailRule",
+      "references": 32
+    },
+    {
+      "type": "com.example.accounting.ledger.formula.ReportFormulaDefinition$FormulaCheck",
+      "references": 10
+    },
+    {
+      "type": "com.example.accounting.ledger.formula.ReportFormulaDefinition$FormulaGroup",
+      "references": 25
+    },
+    {
+      "type": "com.example.accounting.ledger.formula.ReportFormulaDefinition$FormulaLine",
+      "references": 72
+    },
+    {
+      "type": "com.example.accounting.ledger.formula.ReportFormulaDefinition$LinearCombinationExpression",
+      "references": 10
+    },
+    {
+      "type": "com.example.accounting.ledger.formula.ReportFormulaDefinition$LineComponent",
+      "references": 10
+    },
+    {
+      "type": "com.example.accounting.ledger.formula.ReportFormulaDefinition$LineExpression",
+      "references": 4
+    },
+    {
+      "type": "com.example.accounting.ledger.internal.persistence.AccountManagementRepository",
+      "references": 4
+    },
+    {
+      "type": "com.example.accounting.ledger.internal.port.ReportFormulaRepository",
+      "references": 54
+    },
+    {
+      "type": "com.example.accounting.ledger.internal.port.ReportFormulaRepository$Revision",
+      "references": 44
+    },
+    {
+      "type": "com.example.accounting.ledger.internal.port.ReportFormulaRepository$Snapshot",
+      "references": 43
+    }
+  ],
+  "rawArchive": "r11a-modularity-before.txt.gz",
+  "springContextStarted": false
+}

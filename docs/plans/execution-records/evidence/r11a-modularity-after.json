@@ -1,0 +1,25 @@
+{
+  "test": "AccountingModularityTest",
+  "passed": false,
+  "nonExposedReferences": 121,
+  "types": [
+    {
+      "type": "com.example.accounting.ledger.internal.port.ReportFormulaRepository",
+      "references": 45
+    },
+    {
+      "type": "com.example.accounting.ledger.internal.port.ReportFormulaRepository$Revision",
+      "references": 44
+    },
+    {
+      "type": "com.example.accounting.ledger.internal.port.ReportFormulaRepository$Snapshot",
+      "references": 32
+    }
+  ],
+  "remainingOwners": [
+    "DefaultReportFormulaService.java"
+  ],
+  "rawArchive": "r11a-modularity-after.txt.gz",
+  "springContextStarted": false,
+  "otherViolationKinds": 0
+}
