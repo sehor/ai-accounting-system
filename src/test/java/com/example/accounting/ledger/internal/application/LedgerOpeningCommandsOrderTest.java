@@ -26,7 +26,7 @@ class LedgerOpeningCommandsOrderTest {
     private final LedgerAccessService access = mock(LedgerAccessService.class);
     private final UUID actor = UUID.randomUUID(), ledger = UUID.randomUUID();
     private final LedgerOpeningCommands commands = new LedgerOpeningCommands(ledgers, mock(AccountManagementRepository.class),
-            access, mock(BalanceProjectionService.class), mock(DimensionCombinationStore.class), new AuditSnapshotSerializer());
+            new LedgerCommandAccess(ledgers, access), mock(BalanceProjectionService.class), mock(DimensionCombinationStore.class), new AuditSnapshotSerializer());
 
     @Test
     void replaceRetainsTheOriginalReasonValidationBeforeAuthorization() {

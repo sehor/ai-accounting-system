@@ -1,6 +1,5 @@
 package com.example.accounting.ledger.internal.application;
 
-import com.example.accounting.ledger.LedgerAccessService;
 import com.example.accounting.ledger.LedgerRequests;
 import com.example.accounting.ledger.LedgerResponses;
 import com.example.accounting.ledger.LedgerRole;
@@ -32,20 +31,20 @@ import org.springframework.transaction.annotation.Propagation;
 /** Opening use cases retain their original authorization positions, including the CSV recheck. */
 @Component
 public class LedgerOpeningCommands {
-    private static final Set<LedgerRole> WRITE_ROLES = Set.of(LedgerRole.OWNER, LedgerRole.EDITOR);
+    private static final Set<LedgerRole> WRITE_ROLES = LedgerCommandAccess.WRITE_ROLES;
     private final LedgerRepository ledgers;
     private final AccountManagementRepository accounts;
-    private final LedgerAccessService ledgerAccess;
+    private final LedgerCommandAccess commandAccess;
     private final BalanceProjectionService balanceProjection;
     private final DimensionCombinationStore dimensionCombinations;
     private final AuditSnapshotSerializer auditSnapshots;
 
     public LedgerOpeningCommands(LedgerRepository ledgers, AccountManagementRepository accounts,
-                                 LedgerAccessService ledgerAccess, BalanceProjectionService balanceProjection,
+                                 LedgerCommandAccess commandAccess, BalanceProjectionService balanceProjection,
                                  DimensionCombinationStore dimensionCombinations, AuditSnapshotSerializer auditSnapshots) {
         this.ledgers = ledgers;
         this.accounts = accounts;
-        this.ledgerAccess = ledgerAccess;
+        this.commandAccess = commandAccess;
         this.balanceProjection = balanceProjection;
         this.dimensionCombinations = dimensionCombinations;
         this.auditSnapshots = auditSnapshots;
@@ -326,16 +325,11 @@ public class LedgerOpeningCommands {
     }
 
     private void requireCommandRole(UUID actorId, UUID ledgerId, Set<LedgerRole> roles) {
-        requireRole(actorId, ledgerId, roles);
-        ledgers.lockLedger(ledgerId);
-        requireRole(actorId, ledgerId, roles);
+        commandAccess.requireCommandRole(actorId, ledgerId, roles);
     }
 
     private void requireRole(UUID actorId, UUID ledgerId, Set<LedgerRole> roles) {
-        if (!roles.contains(ledgerAccess.requireMembership(actorId, ledgerId))) {
-            throw problem(403, "INSUFFICIENT_LEDGER_ROLE", "Insufficient ledger role",
-                    "The current user cannot perform this operation");
-        }
+        commandAccess.requireRole(actorId, ledgerId, roles);
     }
 
     private ApiProblemException confirmedOpeningBalance() {

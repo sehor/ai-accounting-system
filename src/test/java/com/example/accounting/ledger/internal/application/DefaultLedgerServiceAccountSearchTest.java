@@ -36,7 +36,7 @@ class DefaultLedgerServiceAccountSearchTest {
             ledgers, accounts, ledgerAccess, identityService, standards,
             localSuperAgent, platformAdmin,
             new com.example.accounting.shared.audit.AuditSnapshotSerializer(),
-            reportFormulas, new StandardFormulaConverter(), mock(LedgerAccountCommands.class), mock(LedgerPeriodCommands.class), mock(LedgerDimensionCommands.class), mock(LedgerOpeningCommands.class));
+            reportFormulas, new StandardFormulaConverter(), mock(LedgerAccountCommands.class), mock(LedgerPeriodCommands.class), mock(LedgerDimensionCommands.class), mock(LedgerOpeningCommands.class), new LedgerCommandAccess(ledgers, ledgerAccess));
 
     private final UUID actorId = UUID.randomUUID();
     private final UUID ledgerId = UUID.randomUUID();

@@ -40,7 +40,7 @@ public class DefaultLedgerService implements LedgerService {
             LedgerRole.OWNER, LedgerRole.EDITOR, LedgerRole.REVIEWER, LedgerRole.VIEWER, LedgerRole.AGENT);
     private static final Set<LedgerRole> MEMBER_VIEW_ROLES = Set.of(
             LedgerRole.OWNER, LedgerRole.EDITOR, LedgerRole.REVIEWER, LedgerRole.VIEWER);
-    private static final Set<LedgerRole> WRITE_ROLES = Set.of(LedgerRole.OWNER, LedgerRole.EDITOR);
+    private static final Set<LedgerRole> WRITE_ROLES = LedgerCommandAccess.WRITE_ROLES;
     private static final Set<LedgerRole> AGENT_ACCOUNT_ROLES = Set.of(
             LedgerRole.OWNER, LedgerRole.EDITOR, LedgerRole.AGENT);
     private static final Set<LedgerRole> OWNER_ROLE = Set.of(LedgerRole.OWNER);
@@ -58,6 +58,7 @@ public class DefaultLedgerService implements LedgerService {
     private final LedgerPeriodCommands periodCommands;
     private final LedgerDimensionCommands dimensionCommands;
     private final LedgerOpeningCommands openingCommands;
+    private final LedgerCommandAccess commandAccess;
 
     @Autowired
     public DefaultLedgerService(LedgerRepository ledgers, AccountManagementRepository accounts,
@@ -69,7 +70,7 @@ public class DefaultLedgerService implements LedgerService {
                                 ReportFormulaRepository reportFormulas,
                                 StandardFormulaConverter formulaConverter, LedgerAccountCommands accountCommands,
                                 LedgerPeriodCommands periodCommands, LedgerDimensionCommands dimensionCommands,
-                                LedgerOpeningCommands openingCommands) {
+                                LedgerOpeningCommands openingCommands, LedgerCommandAccess commandAccess) {
         this.ledgers = ledgers;
         this.accounts = accounts;
         this.ledgerAccess = ledgerAccess;
@@ -84,6 +85,7 @@ public class DefaultLedgerService implements LedgerService {
         this.periodCommands = periodCommands;
         this.dimensionCommands = dimensionCommands;
         this.openingCommands = openingCommands;
+        this.commandAccess = commandAccess;
     }
 
     @Override
@@ -571,16 +573,11 @@ public class DefaultLedgerService implements LedgerService {
     }
 
     private void requireCommandRole(UUID actorId, UUID ledgerId, Set<LedgerRole> roles) {
-        requireRole(actorId, ledgerId, roles);
-        ledgers.lockLedger(ledgerId);
-        requireRole(actorId, ledgerId, roles);
+        commandAccess.requireCommandRole(actorId, ledgerId, roles);
     }
 
     private void requireRole(UUID actorId, UUID ledgerId, Set<LedgerRole> roles) {
-        if (!roles.contains(ledgerAccess.requireMembership(actorId, ledgerId))) {
-            throw problem(403, "INSUFFICIENT_LEDGER_ROLE", "Insufficient ledger role",
-                    "The current user cannot perform this operation");
-        }
+        commandAccess.requireRole(actorId, ledgerId, roles);
     }
 
     private ApiProblemException membershipNotFound() {
