@@ -39,7 +39,7 @@ class DefaultLedgerAccountCommandDelegationTest {
             mock(AccountingStandardCatalog.class),
             mock(LocalSuperAgentPolicy.class), mock(PlatformAdminPolicy.class),
             new AuditSnapshotSerializer(), mock(ReportFormulaRepository.class),
-            new StandardFormulaConverter(), commands, periodCommands, dimensionCommands, mock(LedgerOpeningCommands.class));
+            new StandardFormulaConverter(), commands, periodCommands, dimensionCommands, mock(LedgerOpeningCommands.class), new LedgerCommandAccess(ledgers, access));
 
     @Test
     void overwriteRetainsAuthorizationLockAndRecheckBeforeDelegation() {
