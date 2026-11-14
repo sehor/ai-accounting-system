@@ -11,7 +11,7 @@ import com.example.accounting.ledger.formula.ReportFormulaDefinition.DetailRule;
 import com.example.accounting.ledger.formula.ReportFormulaDefinition.FormulaGroup;
 import com.example.accounting.ledger.formula.ReportFormulaDefinition.FormulaLine;
 import com.example.accounting.ledger.formula.ReportFormulaDefinition.LineExpression;
-import com.example.accounting.ledger.internal.port.ReportFormulaRepository;
+import com.example.accounting.ledger.LedgerReportFormulaLifecycle;
 import com.example.accounting.reporting.PeriodRange;
 import com.example.accounting.reporting.ReportFormulaRequests;
 import com.example.accounting.reporting.ReportFormulaResponses;
@@ -59,7 +59,7 @@ public class DefaultReportFormulaService implements ReportFormulaService {
     private static final int MAX_QUALITY_SAMPLES = 10;
 
     private final LedgerAccessService ledgerAccess;
-    private final ReportFormulaRepository formulas;
+    private final LedgerReportFormulaLifecycle formulas;
     private final ReportingRepository reports;
     private final FormulaParser parser;
     private final ReportFormulaValidator validator;
@@ -67,7 +67,7 @@ public class DefaultReportFormulaService implements ReportFormulaService {
     private final FormulaAccountResolver accountResolver;
     private final ObjectMapper objectMapper = new ObjectMapper().findAndRegisterModules();
 
-    public DefaultReportFormulaService(LedgerAccessService ledgerAccess, ReportFormulaRepository formulas,
+    public DefaultReportFormulaService(LedgerAccessService ledgerAccess, LedgerReportFormulaLifecycle formulas,
                                        ReportingRepository reports, FormulaParser parser,
                                        ReportFormulaValidator validator, ReportFormulaEvaluator evaluator,
                                        FormulaAccountResolver accountResolver) {
@@ -85,10 +85,9 @@ public class DefaultReportFormulaService implements ReportFormulaService {
     public ReportFormulaResponses.Workspace workspace(UUID actorId, UUID ledgerId, String code) {
         requireView(actorId, ledgerId);
         requireCode(code);
-        ReportFormulaRepository.Snapshot snapshot = formulas.findSnapshot(ledgerId, code)
-                .orElseThrow(() -> problem(404, "REPORT_FORMULA_NOT_FOUND", "Report formula not found",
-                        "The ledger has no " + code + " formula"));
-        ReportFormulaRepository.Revision draft = formulas.findDraft(ledgerId, code).orElse(null);
+        var workspace = formulas.workspace(ledgerId, code);
+        var snapshot = workspace.published();
+        var draft = workspace.draft();
         ReportFormulaDefinition definition = parser.parse(snapshot.formulaJson());
         return new ReportFormulaResponses.Workspace(
                 snapshot.code(), snapshot.name(), definition.kind(), definition.reportType(),
@@ -101,17 +100,7 @@ public class DefaultReportFormulaService implements ReportFormulaService {
     public ReportFormulaResponses.Draft createDraft(UUID actorId, UUID ledgerId, String code) {
         requireWrite(actorId, ledgerId);
         requireCode(code);
-        ReportFormulaRepository.Snapshot snapshot = formulas.findSnapshot(ledgerId, code)
-                .orElseThrow(() -> problem(404, "REPORT_FORMULA_NOT_FOUND", "Report formula not found",
-                        "The ledger has no " + code + " formula"));
-        if (formulas.findDraft(ledgerId, code).isPresent()) {
-            throw problem(409, "REPORT_FORMULA_DRAFT_EXISTS", "Draft already exists",
-                    "A draft already exists for this formula; discard or update it");
-        }
-        UUID draftId = formulas.createDraft(snapshot.id(), snapshot.formulaJson(),
-                snapshot.publishedVersion(), actorId);
-        ReportFormulaRepository.Revision draft = formulas.findDraft(ledgerId, code).orElseThrow();
-        return draftView(draft);
+        return draftView(formulas.createDraft(actorId, ledgerId, code));
     }
 
     @Override
@@ -120,28 +109,19 @@ public class DefaultReportFormulaService implements ReportFormulaService {
                                                     ReportFormulaRequests.DraftUpdate request) {
         requireWrite(actorId, ledgerId);
         requireCode(code);
-        ReportFormulaRepository.Snapshot snapshot = formulas.findSnapshot(ledgerId, code)
-                .orElseThrow(() -> problem(404, "REPORT_FORMULA_NOT_FOUND", "Report formula not found",
-                        "The ledger has no " + code + " formula"));
-        ReportFormulaRepository.Revision draft = formulas.findDraft(ledgerId, code)
-                .orElseThrow(() -> problem(404, "REPORT_FORMULA_DRAFT_NOT_FOUND", "Draft not found",
-                        "Create a draft before editing this formula"));
-        requireDraftVersion(draft, request.expectedDraftVersion());
-        ReportFormulaDefinition current = parser.parse(draft.definitionJson());
-        ReportFormulaDefinition base = parser.parse(snapshot.formulaJson());
-        ReportFormulaDefinition merged = mergeEdit(current, base, request);
-        List<ReportFormulaValidator.FormulaIssue> issues = validator.validate(merged, base, ledgerId);
-        if (!issues.isEmpty()) {
-            throw problem(422, "REPORT_FORMULA_INVALID", "Report formula is invalid",
-                    "The edited formula does not pass validation: " + issues);
-        }
-        String mergedJson = writeDefinition(merged, ledgerId, code,
-                draft.definitionJson(), snapshot.formulaJson());
-        if (!formulas.updateDraft(draft.id(), mergedJson, draft.draftVersion(), actorId)) {
-            throw versionConflict();
-        }
-        formulas.recordAudit(ledgerId, snapshot.id(), "SAVE", actorId, draft.definitionJson(), mergedJson);
-        return draftView(formulas.findDraft(ledgerId, code).orElseThrow());
+        return draftView(formulas.saveDraft(actorId, ledgerId, code, request.expectedDraftVersion(), workspace -> {
+            var snapshot = workspace.published();
+            var draft = workspace.draft();
+            ReportFormulaDefinition current = parser.parse(draft.definitionJson());
+            ReportFormulaDefinition base = parser.parse(snapshot.formulaJson());
+            ReportFormulaDefinition merged = mergeEdit(current, base, request);
+            List<ReportFormulaValidator.FormulaIssue> issues = validator.validate(merged, base, ledgerId);
+            if (!issues.isEmpty()) {
+                throw problem(422, "REPORT_FORMULA_INVALID", "Report formula is invalid",
+                        "The edited formula does not pass validation: " + issues);
+            }
+            return writeDefinition(merged, ledgerId, code, draft.definitionJson(), snapshot.formulaJson());
+        }));
     }
 
     @Override
@@ -149,14 +129,7 @@ public class DefaultReportFormulaService implements ReportFormulaService {
     public void deleteDraft(UUID actorId, UUID ledgerId, String code) {
         requireWrite(actorId, ledgerId);
         requireCode(code);
-        ReportFormulaRepository.Snapshot snapshot = formulas.findSnapshot(ledgerId, code)
-                .orElseThrow(() -> problem(404, "REPORT_FORMULA_NOT_FOUND", "Report formula not found",
-                        "The ledger has no " + code + " formula"));
-        ReportFormulaRepository.Revision draft = formulas.findDraft(ledgerId, code)
-                .orElseThrow(() -> problem(404, "REPORT_FORMULA_DRAFT_NOT_FOUND", "Draft not found",
-                        "There is no draft to discard"));
-        formulas.deleteDraft(draft.id());
-        formulas.recordAudit(ledgerId, snapshot.id(), "DISCARD", actorId, draft.definitionJson(), null);
+        formulas.discardDraft(actorId, ledgerId, code);
     }
 
     @Override
@@ -165,19 +138,7 @@ public class DefaultReportFormulaService implements ReportFormulaService {
                                                    ReportFormulaRequests.DraftReset request) {
         requireWrite(actorId, ledgerId);
         requireCode(code);
-        ReportFormulaRepository.Snapshot snapshot = formulas.findSnapshot(ledgerId, code)
-                .orElseThrow(() -> problem(404, "REPORT_FORMULA_NOT_FOUND", "Report formula not found",
-                        "The ledger has no " + code + " formula"));
-        ReportFormulaRepository.Revision draft = formulas.findDraft(ledgerId, code)
-                .orElseThrow(() -> problem(404, "REPORT_FORMULA_DRAFT_NOT_FOUND", "Draft not found",
-                        "Create a draft before resetting it to the published definition"));
-        requireDraftVersion(draft, request.expectedDraftVersion());
-        if (!formulas.updateDraft(draft.id(), snapshot.formulaJson(), draft.draftVersion(), actorId)) {
-            throw versionConflict();
-        }
-        formulas.recordAudit(ledgerId, snapshot.id(), "RESET", actorId, draft.definitionJson(),
-                snapshot.formulaJson());
-        return draftView(formulas.findDraft(ledgerId, code).orElseThrow());
+        return draftView(formulas.resetDraft(actorId, ledgerId, code, request.expectedDraftVersion()));
     }
 
     @Override
@@ -186,76 +147,73 @@ public class DefaultReportFormulaService implements ReportFormulaService {
                                                         ReportFormulaRequests.PreviewRequest request) {
         requireWrite(actorId, ledgerId);
         requireCode(code);
-        ReportFormulaRepository.Snapshot snapshot = formulas.findSnapshot(ledgerId, code)
-                .orElseThrow(() -> problem(404, "REPORT_FORMULA_NOT_FOUND", "Report formula not found",
-                        "The ledger has no " + code + " formula"));
-        ReportFormulaRepository.Revision draft = formulas.findDraft(ledgerId, code)
-                .orElseThrow(() -> problem(404, "REPORT_FORMULA_DRAFT_NOT_FOUND", "Draft not found",
-                        "Create a draft before previewing this formula"));
-        requireDraftVersion(draft, request.expectedDraftVersion());
-        ReportFormulaDefinition definition = parser.parse(draft.definitionJson());
-        ReportFormulaDefinition base = parser.parse(snapshot.formulaJson());
-        List<ReportFormulaValidator.FormulaIssue> issues = validator.validate(definition, base, ledgerId);
-        if (!issues.isEmpty()) {
-            return new ReportFormulaResponses.PreviewResult(draft.draftVersion(), null, false,
-                    issues.stream().map(this::issue).toList(), List.of(), null);
-        }
-        PeriodRange range = previewRange(ledgerId, code, request);
-        List<ReportFormulaResponses.Warning> warnings = new ArrayList<>();
-        Object statement;
-        if (ReportFormulaDefinition.KIND_ACCOUNT_DETAIL.equals(definition.kind())) {
-            boolean operatingActivity = ReportFormulaDefinition.REPORT_INCOME_STATEMENT
-                    .equals(definition.reportType());
-            if (operatingActivity) {
-                requireFormulaProjection(ledgerId, range);
+        return formulas.preview(ledgerId, code, request.expectedDraftVersion(), workspace -> {
+            var snapshot = workspace.published();
+            var draft = workspace.draft();
+            ReportFormulaDefinition definition = parser.parse(draft.definitionJson());
+            ReportFormulaDefinition base = parser.parse(snapshot.formulaJson());
+            List<ReportFormulaValidator.FormulaIssue> issues = validator.validate(definition, base, ledgerId);
+            if (!issues.isEmpty()) {
+                return new LedgerReportFormulaLifecycle.Trial<>(
+                        new ReportFormulaResponses.PreviewResult(draft.draftVersion(), null, false,
+                                issues.stream().map(this::issue).toList(), List.of(), null), false, false);
             }
-            List<FormulaAccountAmount> source = reports.formulaAccountAmounts(
-                    ledgerId, range, operatingActivity);
-            ReportResponses.Statement result = evaluator.evaluateAccountDetail(ledgerId, definition, source);
-            statement = objectMapper.convertValue(result, Object.class);
-        } else {
-            boolean income = ReportFormulaDefinition.REPORT_INCOME_STATEMENT.equals(code);
-            boolean cashFlow = ReportFormulaDefinition.REPORT_CASH_FLOW.equals(code);
-            String firstPeriod = reports.firstPeriodOfYear(ledgerId, range.periodTo());
-            if (firstPeriod == null) {
-                throw problem(422, "REPORT_FORMULA_PERIOD_INVALID", "Period is invalid",
-                        "The selected period has no year opening period");
-            }
-            StatutoryReportResponses.Statement result;
-            if (cashFlow) {
-                if (!range.periodFrom().equals(range.periodTo())) {
-                    throw problem(422, "REPORT_FORMULA_PERIOD_INVALID", "Period is invalid",
-                            "Cash flow previews accept a single month periodCode only");
-                }
-                result = cashFlowPreview(ledgerId, definition, firstPeriod, range);
-            } else {
-                List<FormulaAccountAmount> primary;
-                List<FormulaAccountAmount> comparative;
-                if (income) {
-                    PeriodRange yearToDate = new PeriodRange(firstPeriod, range.periodTo());
-                    requireFormulaProjection(ledgerId, yearToDate);
+            PeriodRange range = previewRange(ledgerId, code, request);
+            List<ReportFormulaResponses.Warning> warnings = new ArrayList<>();
+            Object statement;
+            if (ReportFormulaDefinition.KIND_ACCOUNT_DETAIL.equals(definition.kind())) {
+                boolean operatingActivity = ReportFormulaDefinition.REPORT_INCOME_STATEMENT
+                        .equals(definition.reportType());
+                if (operatingActivity) {
                     requireFormulaProjection(ledgerId, range);
-                    primary = reports.formulaAccountAmounts(ledgerId, yearToDate, true);
-                    comparative = reports.formulaAccountAmounts(ledgerId, range, true);
-                } else {
-                    primary = reports.formulaAccountAmounts(ledgerId, range, false);
-                    comparative = reports.formulaAccountAmounts(ledgerId, PeriodRange.single(firstPeriod), false);
                 }
-                result = evaluator.evaluateFixedLines(ledgerId, definition,
-                        primary, comparative, new ReportFormulaEvaluator.FixedLinesMetadata(
-                                income ? "income-statement" : "balance-sheet", "SME", "2011-17",
-                                range.periodTo(), income ? "本年累计金额" : "期末余额",
-                                income ? "本月金额" : "年初余额"));
+                List<FormulaAccountAmount> source = reports.formulaAccountAmounts(
+                        ledgerId, range, operatingActivity);
+                ReportResponses.Statement result = evaluator.evaluateAccountDetail(ledgerId, definition, source);
+                statement = objectMapper.convertValue(result, Object.class);
+            } else {
+                boolean income = ReportFormulaDefinition.REPORT_INCOME_STATEMENT.equals(code);
+                boolean cashFlow = ReportFormulaDefinition.REPORT_CASH_FLOW.equals(code);
+                String firstPeriod = reports.firstPeriodOfYear(ledgerId, range.periodTo());
+                if (firstPeriod == null) {
+                    throw problem(422, "REPORT_FORMULA_PERIOD_INVALID", "Period is invalid",
+                            "The selected period has no year opening period");
+                }
+                StatutoryReportResponses.Statement result;
+                if (cashFlow) {
+                    if (!range.periodFrom().equals(range.periodTo())) {
+                        throw problem(422, "REPORT_FORMULA_PERIOD_INVALID", "Period is invalid",
+                                "Cash flow previews accept a single month periodCode only");
+                    }
+                    result = cashFlowPreview(ledgerId, definition, firstPeriod, range);
+                } else {
+                    List<FormulaAccountAmount> primary;
+                    List<FormulaAccountAmount> comparative;
+                    if (income) {
+                        PeriodRange yearToDate = new PeriodRange(firstPeriod, range.periodTo());
+                        requireFormulaProjection(ledgerId, yearToDate);
+                        requireFormulaProjection(ledgerId, range);
+                        primary = reports.formulaAccountAmounts(ledgerId, yearToDate, true);
+                        comparative = reports.formulaAccountAmounts(ledgerId, range, true);
+                    } else {
+                        primary = reports.formulaAccountAmounts(ledgerId, range, false);
+                        comparative = reports.formulaAccountAmounts(ledgerId, PeriodRange.single(firstPeriod), false);
+                    }
+                    result = evaluator.evaluateFixedLines(ledgerId, definition,
+                            primary, comparative, new ReportFormulaEvaluator.FixedLinesMetadata(
+                                    income ? "income-statement" : "balance-sheet", "SME", "2011-17",
+                                    range.periodTo(), income ? "本年累计金额" : "期末余额",
+                                    income ? "本月金额" : "年初余额"));
+                }
+                result.checks().stream().filter(check -> !check.passed()).forEach(check ->
+                        warnings.add(new ReportFormulaResponses.Warning(
+                                check.key(), check.name(), check.difference())));
+                statement = objectMapper.convertValue(result, Object.class);
             }
-            result.checks().stream().filter(check -> !check.passed()).forEach(check ->
-                    warnings.add(new ReportFormulaResponses.Warning(
-                            check.key(), check.name(), check.difference())));
-            statement = objectMapper.convertValue(result, Object.class);
-        }
-        boolean hasWarnings = !warnings.isEmpty();
-        formulas.updateDraftPreviewState(draft.id(), draft.draftVersion(), hasWarnings);
-        return new ReportFormulaResponses.PreviewResult(
-                draft.draftVersion(), draft.draftVersion(), hasWarnings, List.of(), warnings, statement);
+            boolean hasWarnings = !warnings.isEmpty();
+            return new LedgerReportFormulaLifecycle.Trial<>(new ReportFormulaResponses.PreviewResult(
+                    draft.draftVersion(), draft.draftVersion(), hasWarnings, List.of(), warnings, statement), true, hasWarnings);
+        });
     }
 
     @Override
@@ -264,40 +222,18 @@ public class DefaultReportFormulaService implements ReportFormulaService {
                                                         ReportFormulaRequests.PublishRequest request) {
         requireWrite(actorId, ledgerId);
         requireCode(code);
-        ReportFormulaRepository.Snapshot snapshot = formulas.lockSnapshot(ledgerId, code)
-                .orElseThrow(() -> problem(404, "REPORT_FORMULA_NOT_FOUND", "Report formula not found",
-                        "The ledger has no " + code + " formula"));
-        if (snapshot.publishedVersion() != request.expectedPublishedVersion()) {
-            throw versionConflict();
-        }
-        ReportFormulaRepository.Revision draft = formulas.lockDraft(ledgerId, code)
-                .orElseThrow(() -> problem(404, "REPORT_FORMULA_DRAFT_NOT_FOUND", "Draft not found",
-                        "There is no draft to publish"));
-        if (!Objects.equals(draft.draftVersion(), request.expectedDraftVersion())) {
-            throw versionConflict();
-        }
-        if (!Objects.equals(draft.lastPreviewedDraftVersion(), draft.draftVersion())) {
-            throw problem(409, "REPORT_FORMULA_PREVIEW_REQUIRED", "Preview required",
-                    "Preview the draft before publishing it");
-        }
-        if (draft.previewHasWarnings() && !request.acknowledgeWarnings()) {
-            throw problem(422, "REPORT_FORMULA_WARNING_ACK_REQUIRED", "Warning acknowledgement required",
-                    "The preview reported unbalanced checks; acknowledge the warnings to publish");
-        }
-        ReportFormulaDefinition definition = parser.parse(draft.definitionJson());
-        validator.requireValid(definition, ledgerId);
-        String publishedJson = writeDefinition(definition, ledgerId, code,
-                draft.definitionJson(), snapshot.formulaJson());
-        int newVersion = snapshot.publishedVersion() + 1;
-        UUID revisionId = formulas.insertPublished(snapshot.id(), publishedJson,
-                snapshot.publishedVersion(), newVersion, "USER", null, actorId);
-        formulas.replaceAccountReferences(revisionId, ledgerId, concreteAccountIds(definition));
-        formulas.publishSnapshot(snapshot.id(), definition.kind(), publishedJson,
-                newVersion, actorId);
-        formulas.deleteDraft(draft.id());
-        formulas.recordAudit(ledgerId, snapshot.id(), "PUBLISH", actorId,
-                snapshot.formulaJson(), publishedJson);
-        return new ReportFormulaResponses.PublishResult(code, newVersion);
+        int version = formulas.publish(actorId, ledgerId, code, request.expectedPublishedVersion(),
+                request.expectedDraftVersion(), request.acknowledgeWarnings(), workspace -> {
+                    var snapshot = workspace.published();
+                    var draft = workspace.draft();
+                    ReportFormulaDefinition definition = parser.parse(draft.definitionJson());
+                    validator.requireValid(definition, ledgerId);
+                    String json = writeDefinition(definition, ledgerId, code,
+                            draft.definitionJson(), snapshot.formulaJson());
+                    return new LedgerReportFormulaLifecycle.Publication(
+                            definition.kind(), json, concreteAccountIds(definition));
+                });
+        return new ReportFormulaResponses.PublishResult(code, version);
     }
 
     @Override
@@ -306,20 +242,11 @@ public class DefaultReportFormulaService implements ReportFormulaService {
                                                        int page, int pageSize) {
         requireView(actorId, ledgerId);
         requireCode(code);
-        if (page < 1 || pageSize < 1 || pageSize > 100) {
-            throw problem(400, "PAGINATION_INVALID", "Invalid pagination",
-                    "page must be positive and pageSize must be between 1 and 100");
-        }
-        if (!formulas.findSnapshot(ledgerId, code).isPresent()) {
-            throw problem(404, "REPORT_FORMULA_NOT_FOUND", "Report formula not found",
-                    "The ledger has no " + code + " formula");
-        }
-        List<ReportFormulaRepository.Revision> revisions =
-                formulas.listPublishedVersions(ledgerId, code, page, pageSize);
-        long total = formulas.countPublishedVersions(ledgerId, code);
+        var history = formulas.versions(ledgerId, code, page, pageSize);
+        long total = history.total();
         int totalPages = total == 0 ? 0 : (int) ((total + pageSize - 1) / pageSize);
         return new ReportFormulaResponses.VersionPage(page, pageSize, total, totalPages,
-                revisions.stream().map(this::versionInfo).toList());
+                history.items().stream().map(this::versionInfo).toList());
     }
 
     @Override
@@ -327,10 +254,7 @@ public class DefaultReportFormulaService implements ReportFormulaService {
     public ReportFormulaResponses.VersionInfo version(UUID actorId, UUID ledgerId, String code, int version) {
         requireView(actorId, ledgerId);
         requireCode(code);
-        return formulas.findPublishedVersion(ledgerId, code, version)
-                .map(this::versionInfo)
-                .orElseThrow(() -> problem(404, "REPORT_FORMULA_NOT_FOUND", "Report formula version not found",
-                        "The ledger has no published version " + version + " of " + code));
+        return versionInfo(formulas.version(ledgerId, code, version));
     }
 
     @Override
@@ -339,31 +263,17 @@ public class DefaultReportFormulaService implements ReportFormulaService {
                                                           ReportFormulaRequests.RollbackRequest request) {
         requireWrite(actorId, ledgerId);
         requireCode(code);
-        ReportFormulaRepository.Snapshot snapshot = formulas.lockSnapshot(ledgerId, code)
-                .orElseThrow(() -> problem(404, "REPORT_FORMULA_NOT_FOUND", "Report formula not found",
-                        "The ledger has no " + code + " formula"));
-        if (snapshot.publishedVersion() != request.expectedPublishedVersion()) {
-            throw versionConflict();
-        }
-        if (formulas.findDraft(ledgerId, code).isPresent()) {
-            throw problem(409, "REPORT_FORMULA_DRAFT_EXISTS", "Draft already exists",
-                    "Discard the existing draft before rolling back");
-        }
-        ReportFormulaRepository.Revision historical = formulas.findPublishedVersion(ledgerId, code, version)
-                .orElseThrow(() -> problem(404, "REPORT_FORMULA_NOT_FOUND", "Report formula version not found",
-                        "The ledger has no published version " + version + " of " + code));
-        ReportFormulaDefinition definition = parser.parse(historical.definitionJson());
-        validator.requireValid(definition, ledgerId);
-        String rollbackJson = writeDefinition(definition, ledgerId, code,
-                historical.definitionJson(), snapshot.formulaJson());
-        int newVersion = snapshot.publishedVersion() + 1;
-        UUID revisionId = formulas.insertPublished(snapshot.id(), rollbackJson,
-                snapshot.publishedVersion(), newVersion, "ROLLBACK", version, actorId);
-        formulas.replaceAccountReferences(revisionId, ledgerId, concreteAccountIds(definition));
-        formulas.publishSnapshot(snapshot.id(), definition.kind(), rollbackJson,
-                newVersion, actorId);
-        formulas.recordAudit(ledgerId, snapshot.id(), "ROLLBACK", actorId,
-                snapshot.formulaJson(), rollbackJson);
+        int newVersion = formulas.rollback(actorId, ledgerId, code, version,
+                request.expectedPublishedVersion(), context -> {
+                    var snapshot = context.published();
+                    var historical = context.historical();
+                    ReportFormulaDefinition definition = parser.parse(historical.definitionJson());
+                    validator.requireValid(definition, ledgerId);
+                    String json = writeDefinition(definition, ledgerId, code,
+                            historical.definitionJson(), snapshot.formulaJson());
+                    return new LedgerReportFormulaLifecycle.Publication(
+                            definition.kind(), json, concreteAccountIds(definition));
+                });
         return new ReportFormulaResponses.RollbackResult(code, newVersion);
     }
 
@@ -604,8 +514,7 @@ public class DefaultReportFormulaService implements ReportFormulaService {
             return target.toString();
         }
         List<String> sources = new ArrayList<>(List.of(compatibilitySources));
-        formulas.findPublishedVersion(ledgerId, code, 1)
-                .map(ReportFormulaRepository.Revision::definitionJson)
+        formulas.initialDefinition(ledgerId, code)
                 .ifPresent(sources::add);
         for (String sourceJson : sources) {
             JsonNode source = parser.readTree(sourceJson);
@@ -646,14 +555,14 @@ public class DefaultReportFormulaService implements ReportFormulaService {
         }
     }
 
-    private ReportFormulaResponses.Draft draftView(ReportFormulaRepository.Revision draft) {
+    private ReportFormulaResponses.Draft draftView(LedgerReportFormulaLifecycle.Draft draft) {
         return new ReportFormulaResponses.Draft(
                 draft.draftVersion(), draft.basePublishedVersion(),
                 toPlain(parser.readTree(draft.definitionJson())),
                 draft.lastPreviewedDraftVersion(), draft.previewHasWarnings(), draft.updatedAt());
     }
 
-    private ReportFormulaResponses.VersionInfo versionInfo(ReportFormulaRepository.Revision revision) {
+    private ReportFormulaResponses.VersionInfo versionInfo(LedgerReportFormulaLifecycle.Version revision) {
         return new ReportFormulaResponses.VersionInfo(
                 revision.publishedVersion(), revision.source(), revision.rollbackOfVersion(),
                 revision.createdBy(), revision.createdAt(), toPlain(parser.readTree(revision.definitionJson())));
@@ -669,17 +578,6 @@ public class DefaultReportFormulaService implements ReportFormulaService {
 
     private ReportFormulaResponses.Issue issue(ReportFormulaValidator.FormulaIssue issue) {
         return new ReportFormulaResponses.Issue(issue.code(), issue.path(), issue.message());
-    }
-
-    private void requireDraftVersion(ReportFormulaRepository.Revision draft, long expected) {
-        if (draft.draftVersion() != expected) {
-            throw versionConflict();
-        }
-    }
-
-    private ApiProblemException versionConflict() {
-        return problem(409, "REPORT_FORMULA_VERSION_CONFLICT", "Version conflict",
-                "The draft or published version changed; reload and retry");
     }
 
     private void requireCode(String code) {

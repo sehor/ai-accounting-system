@@ -1,0 +1,356 @@
+{
+  "count": 70,
+  "matchesBefore": false,
+  "cases": [
+    {
+      "case": "SME workspace",
+      "status": 200,
+      "sha256": "bd03de784a23c9ce9238c1788ccdda5fd8c2b40e33797b59a9bb81f7455c4e13"
+    },
+    {
+      "case": "SME missing draft",
+      "status": 404,
+      "sha256": "cd0dff9b30faa0052c6c5b1b2fae23426b41cfe2d9121f34f3043489f10a2f61"
+    },
+    {
+      "case": "SME invalid code",
+      "status": 404,
+      "sha256": "0faa63a9cc91fe1b6d7f308b053ffa38db63fc720c2c098a3d9024dbb7d3822b"
+    },
+    {
+      "case": "SME new draft",
+      "status": 200,
+      "sha256": "e4f9d7b2e1a7b16170c8d0dadef4400150c9b6435dd7a31eb29df8332fe3fd48"
+    },
+    {
+      "case": "SME unique draft",
+      "status": 409,
+      "sha256": "bffcfe44797f0a8dc939106d7b27c1f62cb7a6a2f2c54e0ce693f2c929c63beb"
+    },
+    {
+      "case": "SME publish requires preview",
+      "status": 409,
+      "sha256": "e0ea24311576809e8d52ab33b1667bc98d97afd2ffb4f0ac95d0eeeac45df966"
+    },
+    {
+      "case": "SME save draft",
+      "status": 200,
+      "sha256": "ccbbaf37fb01f31aaa9bbc9447dd57ba5b6cd187c7d030e4775c45a97395314e"
+    },
+    {
+      "case": "SME stale draft",
+      "status": 409,
+      "sha256": "62b0224de564338d1823ac141d7bd8090b729f7e81a2c428cf4b2dfb598c2c0b"
+    },
+    {
+      "case": "SME stale preview",
+      "status": 409,
+      "sha256": "184ea403449edefe27f150e0fae8cccb6343fe4dabe7f058c73950b6c0b1d71f"
+    },
+    {
+      "case": "SME preview",
+      "status": 200,
+      "sha256": "7ff7c5d43137889e66357806b9ea4c85b58d2ad548e56603edb874df2ba20b37"
+    },
+    {
+      "case": "SME DB preview",
+      "status": null,
+      "sha256": "0ab9751d08b0dbeae9868cf2a52389d34cdab8e2c53bec7beaf01e5bb89dcd69"
+    },
+    {
+      "case": "SME audit failure",
+      "status": 500,
+      "sha256": "28324ad9c6ff5e95c5e849d2154748f24a8c44f28d602d757f402b91a11e4f2f"
+    },
+    {
+      "case": "SME DB failed publication unchanged",
+      "status": null,
+      "sha256": "0ab9751d08b0dbeae9868cf2a52389d34cdab8e2c53bec7beaf01e5bb89dcd69"
+    },
+    {
+      "case": "SME warning acknowledgement required",
+      "status": 422,
+      "sha256": "df8b236a8f62246f1d2e973168eeff575a417fce87941a7845e96219654ace82"
+    },
+    {
+      "case": "SME stale publish",
+      "status": 409,
+      "sha256": "335e8100efcd55c4969741769834a4686de2cb7461e6d1b827ec0d03a6e827e0"
+    },
+    {
+      "case": "SME publish",
+      "status": 200,
+      "sha256": "7c88e48620ab2b7334244ba1bc5b8595a41ab9c89f6f4df1d18a1e668211dba2"
+    },
+    {
+      "case": "SME published workspace",
+      "status": 200,
+      "sha256": "d823a52dffd5a0405ee6808504f751bbd190fc08f06fc1e1209709cce86536ca"
+    },
+    {
+      "case": "SME history",
+      "status": 200,
+      "sha256": "650440b90ad92444862372e45d4127e8c7dc624c7066b18130467e8fdeb2458c"
+    },
+    {
+      "case": "SME history invalid pagination",
+      "status": 400,
+      "sha256": "8e08151bd32f1820b79457c71c56cfe623c0750f774830bd233eda77d4685088"
+    },
+    {
+      "case": "SME version",
+      "status": 200,
+      "sha256": "ebfdf6cb13918d1692d3edde539970e72f695cdcd1eb30bc21521453a06a2516"
+    },
+    {
+      "case": "SME version missing",
+      "status": 404,
+      "sha256": "a04e748d219f4fe7b9c792919e973128c0cf1e62b708016c52e42ef67ff284a2"
+    },
+    {
+      "case": "SME new second draft",
+      "status": 200,
+      "sha256": "f2852102076b2fe142b191c5d261b8ab2ae0e8910358869c8d9e4beb9a546173"
+    },
+    {
+      "case": "SME rollback with draft",
+      "status": 409,
+      "sha256": "d5ab77c1fe5f6a86cc48d1c947f7272ea97633715c61eb54c677b52508903a2a"
+    },
+    {
+      "case": "SME reset draft",
+      "status": 200,
+      "sha256": "83069eedff31c603f6d7dd7388d3442a8d47aa4b0a2c6f12d1a95e2a3619a1b2"
+    },
+    {
+      "case": "SME reset stale",
+      "status": 409,
+      "sha256": "e9f6f6630c78cd16971136c8b8f1d896bf73dd49999a53dc0f4fa44b380d73db"
+    },
+    {
+      "case": "SME discard",
+      "status": 200,
+      "sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b"
+    },
+    {
+      "case": "SME rollback",
+      "status": 200,
+      "sha256": "6b32712e045de52c446be205e2dce39c46a0043c1dc16463e1242918b765e3ef"
+    },
+    {
+      "case": "SME stale rollback",
+      "status": 409,
+      "sha256": "bfdca8926ad0990328e0af305cc91d0813054538b5247d785eba344064d23560"
+    },
+    {
+      "case": "SME rollback missing history",
+      "status": 404,
+      "sha256": "252ac226be4090e0ac54138c49832b8b1ac3aa343930b4ddbf810653fc12d81c"
+    },
+    {
+      "case": "SME final workspace",
+      "status": 200,
+      "sha256": "75da2f8344e21f2c5174f64a2200e81db01aa46d4f0177844ece2cc6d0e71ef1"
+    },
+    {
+      "case": "SME DB final",
+      "status": null,
+      "sha256": "37d42b15ce916fe31be45ddd464cd578ba76d3d9ac40c2796d01234579cf0614"
+    },
+    {
+      "case": "SME concurrent draft",
+      "status": 200,
+      "sha256": "179d67823af7bd3648ae0819f49b1358ac08fbe4df87081b093700878aadc86c"
+    },
+    {
+      "case": "SME concurrent preview",
+      "status": 200,
+      "sha256": "4481b7fb927fb906f8224cf40223fc91051b31a7dbc9c6f663fe2310ee330fb3"
+    },
+    {
+      "case": "SME concurrent publish",
+      "status": null,
+      "sha256": "e5a733edb46b3745c322affeaebf20034c0a6f587cd80ad6eabf00952889cb7d"
+    },
+    {
+      "case": "SME DB after concurrent publish",
+      "status": null,
+      "sha256": "239ca5ab030f9aeb801d3bfebe1c948f6f4450acb38734a52fa71ed8fe3e8525"
+    },
+    {
+      "case": "CAS workspace",
+      "status": 200,
+      "sha256": "69dca112c5520627933fcb07a624480462575d92a152f962d17ac2e30b7b7a06"
+    },
+    {
+      "case": "CAS missing draft",
+      "status": 404,
+      "sha256": "ec77ff69ceb74550c89195246e9852d896d71a6f31e7e54b0024af42d845de96"
+    },
+    {
+      "case": "CAS invalid code",
+      "status": 404,
+      "sha256": "c5ae5ff834f8b5d0f0aeb3f5f66b214092ec8e9dcfeb27026756d8d14b8a4198"
+    },
+    {
+      "case": "CAS new draft",
+      "status": 200,
+      "sha256": "9cc4ec46de5862745d99730cf7f8d25e1e7509564f8dfdd37604e466070ab18b"
+    },
+    {
+      "case": "CAS unique draft",
+      "status": 409,
+      "sha256": "9132c477e9c5e7de0f3eaf196d4188710cb121ab92a765e539b693a7f1572213"
+    },
+    {
+      "case": "CAS publish requires preview",
+      "status": 409,
+      "sha256": "61127e7d90113f6e6dfcca04f54d7a540a8d526b9bb06a3478fadc3578182610"
+    },
+    {
+      "case": "CAS save draft",
+      "status": 200,
+      "sha256": "7c2812cda2e9ee485185dcd6ed302f0d339238a0177d430dfc1753588d6bb042"
+    },
+    {
+      "case": "CAS stale draft",
+      "status": 409,
+      "sha256": "1f071dbbbd2a083eb056ebfad9889584a9ec82766bc511f4db6f8f682060fc0c"
+    },
+    {
+      "case": "CAS stale preview",
+      "status": 409,
+      "sha256": "18392d6161be4306090bf2fa3ad83f84b80c5b6987520ba20f45507e032d10b9"
+    },
+    {
+      "case": "CAS preview",
+      "status": 200,
+      "sha256": "7562866e35b0e3fe64b04916e5b81aa45cc5ddffdd01868d71a63d28bc1e0799"
+    },
+    {
+      "case": "CAS DB preview",
+      "status": null,
+      "sha256": "d595cd5b521759a766cb303000afcfb75073b0f63aa6d824ae18afd2faaea653"
+    },
+    {
+      "case": "CAS audit failure",
+      "status": 500,
+      "sha256": "3b48818872eac28579cdb76847b0db36f252ea943c4920a84a57279a4526294c"
+    },
+    {
+      "case": "CAS DB failed publication unchanged",
+      "status": null,
+      "sha256": "d595cd5b521759a766cb303000afcfb75073b0f63aa6d824ae18afd2faaea653"
+    },
+    {
+      "case": "CAS warning acknowledgement required",
+      "status": 422,
+      "sha256": "7f780727865b3b63fcd665102bfb8b06afb9ffb8020e5fa0bdc0639d5ef706f1"
+    },
+    {
+      "case": "CAS stale publish",
+      "status": 409,
+      "sha256": "4b3c9473748dee8456db015ee6baa87e71787a6e5f4456ed1434132f31ff4976"
+    },
+    {
+      "case": "CAS publish",
+      "status": 200,
+      "sha256": "7c88e48620ab2b7334244ba1bc5b8595a41ab9c89f6f4df1d18a1e668211dba2"
+    },
+    {
+      "case": "CAS published workspace",
+      "status": 200,
+      "sha256": "1063d8f85c22e4aaa225319c0e350f0db2be367e0bc2bf5e15b7d2077901b3f6"
+    },
+    {
+      "case": "CAS history",
+      "status": 200,
+      "sha256": "b61aef1edeb610a0ba7272d03877c6e2ee8f568b2b2085ba29967a0a6425b83a"
+    },
+    {
+      "case": "CAS history invalid pagination",
+      "status": 400,
+      "sha256": "b91569b1ece9760d8aa2c92e132b9a41646a949fe3aae62b30712602f37db790"
+    },
+    {
+      "case": "CAS version",
+      "status": 200,
+      "sha256": "915fee4b848a6bb95d6080a231a8966c4679ad9035dd3b915ad0e8637dfbba22"
+    },
+    {
+      "case": "CAS version missing",
+      "status": 404,
+      "sha256": "bf0f937d5054b5c7bb4d73e6a765cd0b893fc9739c9fa3a336e49abb19c4c149"
+    },
+    {
+      "case": "CAS new second draft",
+      "status": 200,
+      "sha256": "eede664af7b7d4d29597c03f008aadea0c583757425c7205e272e64b4f7f5608"
+    },
+    {
+      "case": "CAS rollback with draft",
+      "status": 409,
+      "sha256": "5ee0c690574984d86165178a055c503f69b840f027c8f3ad1074f937ee32f9fe"
+    },
+    {
+      "case": "CAS reset draft",
+      "status": 200,
+      "sha256": "5496f196a2f1a7aae81672990a930b7a01e2ba22f9a5ecee068f08ed6077330f"
+    },
+    {
+      "case": "CAS reset stale",
+      "status": 409,
+      "sha256": "3862006000c0584f8536e6fe2d270574e51eb3a1bcf4ba07dd07d5b8445a455d"
+    },
+    {
+      "case": "CAS discard",
+      "status": 200,
+      "sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b"
+    },
+    {
+      "case": "CAS rollback",
+      "status": 200,
+      "sha256": "6b32712e045de52c446be205e2dce39c46a0043c1dc16463e1242918b765e3ef"
+    },
+    {
+      "case": "CAS stale rollback",
+      "status": 409,
+      "sha256": "dc2015969dd18ec069c7cf015d174bba317b6c6aebc95ff0329ce9edf2e29807"
+    },
+    {
+      "case": "CAS rollback missing history",
+      "status": 404,
+      "sha256": "d1f7cbc40191b941ca1616c9771d169a1ded989307ff14d1b3178fd1fa7de549"
+    },
+    {
+      "case": "CAS final workspace",
+      "status": 200,
+      "sha256": "3e00941a654ee5c5a549dbacddcb6cf1b46053a5e801a3ccadbd445194716cf3"
+    },
+    {
+      "case": "CAS DB final",
+      "status": null,
+      "sha256": "c2451bf6b8e7ccfceffc09f7ddfff71d4861ac89c5e76ce2c2b9205769facfc1"
+    },
+    {
+      "case": "CAS concurrent draft",
+      "status": 200,
+      "sha256": "635b1623726516b8383499e541c05f00fa553b868bfe02ec49700e6d8302f225"
+    },
+    {
+      "case": "CAS concurrent preview",
+      "status": 200,
+      "sha256": "ad686f71b2fbee350772b86c05ffb3df60849d9858ce97f46fd18de1a53c0b9a"
+    },
+    {
+      "case": "CAS concurrent publish",
+      "status": null,
+      "sha256": "c3f49b8cf407aed4e3b814e41ed6c4043e6ae4bbc405780066444ca92c050917"
+    },
+    {
+      "case": "CAS DB after concurrent publish",
+      "status": null,
+      "sha256": "185e7d7590fee7bfa4516613bb7ea841d341afa37b4f029365c58a1e56f196dc"
+    }
+  ]
+}
