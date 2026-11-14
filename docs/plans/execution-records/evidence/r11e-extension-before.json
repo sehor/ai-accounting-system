@@ -1,0 +1,26 @@
+{
+  "time": "2026-11-14T21:15:22.704010",
+  "ledgerId": "6178b528-6e37-4076-ad57-9d5039689e4f",
+  "fixtureUserId": "23b44b48-b10f-4b2e-8c54-c2420d7e84e2",
+  "voucherId": "c3b7d01e-1f1c-4dc0-aab9-e5c6e6fe2711",
+  "checks": [
+    "pending predecessor blocks extension atomically",
+    "failed predecessor blocks extension atomically",
+    "invalid existing boundary is rejected",
+    "cross-year extension creates exactly three continuous months",
+    "closed predecessor stays closed",
+    "existing periods stay identical",
+    "2027-01 carries ordinary and auxiliary balances without movement",
+    "2027-02 carries ordinary and auxiliary balances without movement",
+    "2027-03 carries ordinary and auxiliary balances without movement",
+    "same target is idempotent",
+    "past existing target is a no-op",
+    "invalid and excessively large targets rejected",
+    "five concurrent retries create one continuous extension",
+    "one audit event per appended month",
+    "editor cannot extend even on no-op retry",
+    "agent cannot extend",
+    "normal posting in appended month works"
+  ],
+  "count": 17
+}

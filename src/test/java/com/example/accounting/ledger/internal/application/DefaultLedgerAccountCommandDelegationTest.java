@@ -14,7 +14,6 @@ import com.example.accounting.ledger.AccountingStandardCatalog;
 import com.example.accounting.ledger.LedgerAccessService;
 import com.example.accounting.ledger.LedgerRequests;
 import com.example.accounting.ledger.LedgerRole;
-import com.example.accounting.ledger.PeriodCloseGuard;
 import com.example.accounting.ledger.formula.StandardFormulaConverter;
 import com.example.accounting.ledger.internal.port.AccountManagementRepository;
 import com.example.accounting.ledger.internal.port.LedgerRepository;
@@ -25,22 +24,23 @@ import com.example.accounting.shared.balance.BalanceProjectionService;
 import com.example.accounting.shared.web.ApiProblemException;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
-import org.springframework.beans.factory.ObjectProvider;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 /** Overwrite and Agent entry points have no standalone HTTP endpoints. */
 class DefaultLedgerAccountCommandDelegationTest {
     private final LedgerRepository ledgers = mock(LedgerRepository.class);
     private final LedgerAccessService access = mock(LedgerAccessService.class);
     private final LedgerAccountCommands commands = mock(LedgerAccountCommands.class);
+    private final LedgerPeriodCommands periodCommands = mock(LedgerPeriodCommands.class);
     private final UUID actor = UUID.randomUUID(), ledger = UUID.randomUUID(), account = UUID.randomUUID();
 
-    @SuppressWarnings("unchecked")
     private final DefaultLedgerService service = new DefaultLedgerService(
             ledgers, mock(AccountManagementRepository.class), access, mock(IdentityService.class),
-            mock(AccountingStandardCatalog.class), (ObjectProvider<PeriodCloseGuard>) mock(ObjectProvider.class),
+            mock(AccountingStandardCatalog.class),
             mock(LocalSuperAgentPolicy.class), mock(PlatformAdminPolicy.class), mock(BalanceProjectionService.class),
             mock(DimensionCombinationStore.class), new AuditSnapshotSerializer(), mock(ReportFormulaRepository.class),
-            new StandardFormulaConverter(), commands);
+            new StandardFormulaConverter(), commands, periodCommands);
 
     @Test
     void overwriteRetainsAuthorizationLockAndRecheckBeforeDelegation() {
@@ -77,5 +77,29 @@ class DefaultLedgerAccountCommandDelegationTest {
         order.verify(access).requireMembership(actor, ledger);
         order.verify(commands).ensureAgentAccount(actor, ledger, request);
         verify(commands, never()).createAccount(any(), any(), any());
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"extend", "close", "reopen"})
+    void periodCommandsRetainOwnerLockAndRecheck(String command) {
+        when(access.requireMembership(actor, ledger)).thenReturn(LedgerRole.OWNER);
+        var reason = new LedgerRequests.PeriodAction("verify");
+        var extension = new LedgerRequests.PeriodExtension("2027-01");
+        switch (command) {
+            case "extend" -> service.extendPeriods(actor, ledger, extension);
+            case "close" -> service.closePeriod(actor, ledger, account, reason);
+            case "reopen" -> service.reopenPeriod(actor, ledger, account, reason);
+            default -> throw new AssertionError(command);
+        }
+        var order = inOrder(access, ledgers, periodCommands);
+        order.verify(access).requireMembership(actor, ledger);
+        order.verify(ledgers).lockLedger(ledger);
+        order.verify(access).requireMembership(actor, ledger);
+        switch (command) {
+            case "extend" -> order.verify(periodCommands).extendPeriods(actor, ledger, extension);
+            case "close" -> order.verify(periodCommands).closePeriod(actor, ledger, account, reason);
+            case "reopen" -> order.verify(periodCommands).reopenPeriod(actor, ledger, account, reason);
+            default -> throw new AssertionError(command);
+        }
     }
 }

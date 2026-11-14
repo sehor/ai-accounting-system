@@ -2,6 +2,7 @@
 import sys
 sys.dont_write_bytecode = True
 import concurrent.futures
+import argparse
 import json
 import time
 import uuid
@@ -11,6 +12,9 @@ from verify_r04 import api, check, checks, db_connect, ROOT
 
 
 def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument('--output', default='r12-http.json')
+    args = parser.parse_args()
     ledger = api('POST', '/ledgers', {'name': 'R12-acceptance-' + str(uuid.uuid4()),
         'accountingStandardCode': 'SME', 'accountingStandardVersion': 'v1', 'baseCurrency': 'CNY',
         'startDate': '2026-01-01', 'approvalEnabled': False}, 201)
@@ -74,7 +78,7 @@ def main():
         posted=api('POST',root+'/vouchers',{'periodId':added[0]['id'],'voucherDate':added[0]['startDate'],'voucherType':'记','lines':lines},201)
         check('normal posting in appended month works',posted['status']=='POSTED')
         evidence={'time':datetime.now().isoformat(),'ledgerId':lid,'fixtureUserId':uid,'voucherId':posted['id'],'checks':checks,'count':len(checks)}
-        (ROOT/'docs/plans/execution-records/evidence/r12-http.json').write_text(json.dumps(evidence,ensure_ascii=False,indent=2)+'\n',encoding='utf-8')
+        (ROOT/'docs/plans/execution-records/evidence'/args.output).write_text(json.dumps(evidence,ensure_ascii=False,indent=2)+'\n',encoding='utf-8')
         print(json.dumps(evidence,ensure_ascii=False))
 
 

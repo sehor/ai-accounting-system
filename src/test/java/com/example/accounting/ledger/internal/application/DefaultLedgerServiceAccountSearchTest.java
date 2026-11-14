@@ -12,7 +12,6 @@ import com.example.accounting.ledger.AccountingStandardCatalog;
 import com.example.accounting.ledger.LedgerAccessService;
 import com.example.accounting.ledger.LedgerRequests;
 import com.example.accounting.ledger.LedgerRole;
-import com.example.accounting.ledger.PeriodCloseGuard;
 import com.example.accounting.ledger.formula.StandardFormulaConverter;
 import com.example.accounting.ledger.internal.port.AccountManagementRepository;
 import com.example.accounting.ledger.internal.port.LedgerRepository;
@@ -24,7 +23,6 @@ import java.util.List;
 import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-import org.springframework.beans.factory.ObjectProvider;
 
 class DefaultLedgerServiceAccountSearchTest {
 
@@ -38,13 +36,11 @@ class DefaultLedgerServiceAccountSearchTest {
     private final BalanceProjectionService balanceProjection = mock(BalanceProjectionService.class);
     private final DimensionCombinationStore dimensionCombinations = mock(DimensionCombinationStore.class);
     private final ReportFormulaRepository reportFormulas = mock(ReportFormulaRepository.class);
-    @SuppressWarnings("unchecked")
-    private final ObjectProvider<PeriodCloseGuard> closeGuards = mock(ObjectProvider.class);
     private final DefaultLedgerService service = new DefaultLedgerService(
-            ledgers, accounts, ledgerAccess, identityService, standards, closeGuards,
+            ledgers, accounts, ledgerAccess, identityService, standards,
             localSuperAgent, platformAdmin, balanceProjection, dimensionCombinations,
             new com.example.accounting.shared.audit.AuditSnapshotSerializer(),
-            reportFormulas, new StandardFormulaConverter(), mock(LedgerAccountCommands.class));
+            reportFormulas, new StandardFormulaConverter(), mock(LedgerAccountCommands.class), mock(LedgerPeriodCommands.class));
 
     private final UUID actorId = UUID.randomUUID();
     private final UUID ledgerId = UUID.randomUUID();
