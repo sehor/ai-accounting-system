@@ -28,4 +28,11 @@ class AccountPersistenceBoundaryTest {
                         "com.example.accounting.ledger.internal.persistence..", "org.springframework.jdbc..", "java.sql..")
                 .check(ledger);
     }
+
+    @Test
+    void persistencePortsDoNotExposePostgresDriverTypes() {
+        noClasses().that().resideInAPackage("com.example.accounting.ledger.internal.port..")
+                .should().dependOnClassesThat().resideInAPackage("org.postgresql..")
+                .check(ledger);
+    }
 }
