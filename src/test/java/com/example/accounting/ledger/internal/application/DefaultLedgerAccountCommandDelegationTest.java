@@ -18,9 +18,7 @@ import com.example.accounting.ledger.formula.StandardFormulaConverter;
 import com.example.accounting.ledger.internal.port.AccountManagementRepository;
 import com.example.accounting.ledger.internal.port.LedgerRepository;
 import com.example.accounting.ledger.internal.port.ReportFormulaRepository;
-import com.example.accounting.shared.accounting.DimensionCombinationStore;
 import com.example.accounting.shared.audit.AuditSnapshotSerializer;
-import com.example.accounting.shared.balance.BalanceProjectionService;
 import com.example.accounting.shared.web.ApiProblemException;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
@@ -39,9 +37,9 @@ class DefaultLedgerAccountCommandDelegationTest {
     private final DefaultLedgerService service = new DefaultLedgerService(
             ledgers, mock(AccountManagementRepository.class), access, mock(IdentityService.class),
             mock(AccountingStandardCatalog.class),
-            mock(LocalSuperAgentPolicy.class), mock(PlatformAdminPolicy.class), mock(BalanceProjectionService.class),
-            mock(DimensionCombinationStore.class), new AuditSnapshotSerializer(), mock(ReportFormulaRepository.class),
-            new StandardFormulaConverter(), commands, periodCommands, dimensionCommands);
+            mock(LocalSuperAgentPolicy.class), mock(PlatformAdminPolicy.class),
+            new AuditSnapshotSerializer(), mock(ReportFormulaRepository.class),
+            new StandardFormulaConverter(), commands, periodCommands, dimensionCommands, mock(LedgerOpeningCommands.class));
 
     @Test
     void overwriteRetainsAuthorizationLockAndRecheckBeforeDelegation() {

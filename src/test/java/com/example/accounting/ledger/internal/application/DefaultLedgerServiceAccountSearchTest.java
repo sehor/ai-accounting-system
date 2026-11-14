@@ -17,8 +17,6 @@ import com.example.accounting.ledger.internal.port.AccountManagementRepository;
 import com.example.accounting.ledger.internal.port.LedgerRepository;
 import com.example.accounting.ledger.internal.port.ReportFormulaRepository;
 import com.example.accounting.shared.web.ApiProblemException;
-import com.example.accounting.shared.balance.BalanceProjectionService;
-import com.example.accounting.shared.accounting.DimensionCombinationStore;
 import java.util.List;
 import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
@@ -33,14 +31,12 @@ class DefaultLedgerServiceAccountSearchTest {
     private final AccountingStandardCatalog standards = mock(AccountingStandardCatalog.class);
     private final LocalSuperAgentPolicy localSuperAgent = mock(LocalSuperAgentPolicy.class);
     private final PlatformAdminPolicy platformAdmin = mock(PlatformAdminPolicy.class);
-    private final BalanceProjectionService balanceProjection = mock(BalanceProjectionService.class);
-    private final DimensionCombinationStore dimensionCombinations = mock(DimensionCombinationStore.class);
     private final ReportFormulaRepository reportFormulas = mock(ReportFormulaRepository.class);
     private final DefaultLedgerService service = new DefaultLedgerService(
             ledgers, accounts, ledgerAccess, identityService, standards,
-            localSuperAgent, platformAdmin, balanceProjection, dimensionCombinations,
+            localSuperAgent, platformAdmin,
             new com.example.accounting.shared.audit.AuditSnapshotSerializer(),
-            reportFormulas, new StandardFormulaConverter(), mock(LedgerAccountCommands.class), mock(LedgerPeriodCommands.class), mock(LedgerDimensionCommands.class));
+            reportFormulas, new StandardFormulaConverter(), mock(LedgerAccountCommands.class), mock(LedgerPeriodCommands.class), mock(LedgerDimensionCommands.class), mock(LedgerOpeningCommands.class));
 
     private final UUID actorId = UUID.randomUUID();
     private final UUID ledgerId = UUID.randomUUID();
