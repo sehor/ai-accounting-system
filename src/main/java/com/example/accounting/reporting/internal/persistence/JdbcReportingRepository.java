@@ -541,6 +541,7 @@ public class JdbcReportingRepository implements ReportingRepository {
         BigDecimal[] totals = {checkpoint.totalDebit(), checkpoint.totalCredit()};
         BalancePosition ending = position(account[2],
                 openingPosition.debit().add(totals[0]), openingPosition.credit().add(totals[1]));
+        pruneSubLedgerCheckpoints(ledgerId, range, accountId);
         return new ReportResponses.SubLedgerPage(
                 range.periodFrom(), range.periodTo(), range.periodCode(),
                 accountId, account[0], account[1], openingPosition.direction(), openingPosition.amount(), data,
@@ -555,13 +556,12 @@ public class JdbcReportingRepository implements ReportingRepository {
     private CheckpointMetadata ensureSubLedgerCheckpoint(UUID ledgerId, PeriodRange range, UUID accountId, int attempt) {
         jdbc.update("insert into sub_ledger_checkpoint_epoch (ledger_id, epoch) values (?, 0) on conflict (ledger_id) do nothing",
                 ledgerId);
-        jdbc.update("""
-                insert into sub_ledger_checkpoint_state (ledger_id, account_id, period_from, period_to)
-                values (?, ?, ?, ?) on conflict (ledger_id, account_id, period_from, period_to) do nothing
-                """, ledgerId, accountId, range.periodFrom(), range.periodTo());
+        // UPSERT holds the state row from acquisition through page assembly. An evictor
+        // cannot remove it between a conflict check and a separate SELECT FOR UPDATE.
         Boolean dirty = jdbc.queryForObject("""
-                select dirty from sub_ledger_checkpoint_state
-                where ledger_id = ? and account_id = ? and period_from = ? and period_to = ? for update
+                insert into sub_ledger_checkpoint_state (ledger_id, account_id, period_from, period_to)
+                values (?, ?, ?, ?) on conflict (ledger_id, account_id, period_from, period_to)
+                do update set last_accessed_at = now() returning dirty
                 """, Boolean.class, ledgerId, accountId, range.periodFrom(), range.periodTo());
         if (Boolean.TRUE.equals(dirty)) {
             long startEpoch = jdbc.queryForObject("select epoch from sub_ledger_checkpoint_epoch where ledger_id = ?",
@@ -579,6 +579,7 @@ public class JdbcReportingRepository implements ReportingRepository {
                         where child.ledger_id = ?
                     ), entries as (
                         select v.id voucher_id, v.voucher_number, v.voucher_date, vl.account_id posting_account_id,
+                            case when v.voucher_number ~ '^[0-9]+$' then v.voucher_number::numeric else 0 end voucher_sort_number,
                             vl.line_no, vl.id line_id, coalesce(vl.summary, v.summary, '') summary,
                             case when vl.side = 'DEBIT' then vl.base_amount else 0 end debit,
                             case when vl.side = 'CREDIT' then vl.base_amount else 0 end credit
@@ -591,7 +592,8 @@ public class JdbcReportingRepository implements ReportingRepository {
                         posting_account_id, line_no, line_id, summary, debit, credit,
                         sum(debit) over ordering, sum(credit) over ordering
                     from entries
-                    window ordering as (order by voucher_date, voucher_number, line_no, line_id)
+                    window ordering as (order by voucher_date, voucher_sort_number, voucher_number, line_no, line_id
+                        rows between unbounded preceding and current row)
                     """, ledgerId, accountId, ledgerId, ledgerId, range.periodFrom(), range.periodTo(),
                     ledgerId, accountId, range.periodFrom(), range.periodTo());
             int cleaned = jdbc.update("""
@@ -619,6 +621,48 @@ public class JdbcReportingRepository implements ReportingRepository {
     }
 
     private record CheckpointMetadata(long totalItems, BigDecimal totalDebit, BigDecimal totalCredit) {
+    }
+
+    private void pruneSubLedgerCheckpoints(UUID ledgerId, PeriodRange range, UUID accountId) {
+        // Each reader/builder holds its state lock until commit. Skip those rows to avoid
+        // deadlocks and in-use eviction. Serialize pruning through commit so the next
+        // pruner's READ COMMITTED snapshot includes the previous builder's committed rows.
+        // An oversized current cache is removed only after its result has been assembled.
+        jdbc.queryForObject("select pg_advisory_xact_lock(hashtextextended('sub-ledger-cache:' || ?::text, 0))",
+                (rs, rowNum) -> 0, ledgerId);
+        jdbc.update("""
+                with current_state as (
+                    select account_id, period_from, period_to, total_items
+                    from sub_ledger_checkpoint_state
+                    where ledger_id = ? and account_id = ? and period_from = ? and period_to = ?
+                ), ranked as (
+                    select state.account_id, state.period_from, state.period_to, state.last_accessed_at,
+                        row_number() over lru cache_rank,
+                        sum(state.total_items) over lru cached_rows
+                    from sub_ledger_checkpoint_state state, current_state current
+                    where state.ledger_id = ?
+                      and (state.account_id, state.period_from, state.period_to)
+                        <> (current.account_id, current.period_from, current.period_to)
+                    window lru as (order by state.last_accessed_at desc, state.account_id,
+                        state.period_from, state.period_to rows between unbounded preceding and current row)
+                ), victims as (
+                    select state.ledger_id, state.account_id, state.period_from, state.period_to
+                    from sub_ledger_checkpoint_state state
+                    join ranked on (ranked.account_id, ranked.period_from, ranked.period_to)
+                        = (state.account_id, state.period_from, state.period_to)
+                    cross join current_state current
+                    where state.ledger_id = ? and (ranked.cache_rank
+                            + case when current.total_items <= 100000 then 1 else 0 end > 32
+                        or ranked.cached_rows + case when current.total_items <= 100000 then current.total_items else 0 end > 100000
+                        or ranked.last_accessed_at < now() - interval '24 hours')
+                    for update of state skip locked
+                )
+                delete from sub_ledger_checkpoint_state state
+                where state.ledger_id = ? and (
+                    (state.ledger_id, state.account_id, state.period_from, state.period_to) in (select * from victims)
+                    or ((state.account_id, state.period_from, state.period_to)
+                        = (select account_id, period_from, period_to from current_state) and state.total_items > 100000))
+                """, ledgerId, accountId, range.periodFrom(), range.periodTo(), ledgerId, ledgerId, ledgerId);
     }
 
     private BalancePosition projectedOpeningPosition(

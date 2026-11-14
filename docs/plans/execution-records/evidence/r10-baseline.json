@@ -1,0 +1,598 @@
+{
+  "time": "2026-11-14T09:11:33.673356",
+  "fixture": {
+    "ledgerId": "62c2866e-87af-4462-9841-f4ddf19912aa",
+    "accountId": "1b44d814-01ba-4df9-a6be-6dded00941fa",
+    "otherAccountId": "224d4ffb-bb1b-456e-958a-2e500722adcf",
+    "dimensionTypeId": "647db51a-4412-4d87-80ce-76beaa0514fb",
+    "values": [
+      "892e54d9-8d04-4bb1-9c50-3c9f02eb716f",
+      "259a8dbe-8561-4e3c-abd4-ff8dcf551d0a",
+      "d02c9d4f-fe82-428c-a1b8-5083a830418b"
+    ],
+    "templates": [
+      "269cd3bd-5640-4dfc-93a5-c285796373a2",
+      "52dba23a-6760-47d4-a514-9d9be2c9e46d",
+      "d2ac2d66-8cea-4e5d-bb50-f1e648c67bfc",
+      "4f1683f1-a131-49d7-9d7c-b13dec298db3"
+    ],
+    "size": 1200
+  },
+  "before": {
+    "states": 0,
+    "rows": 0,
+    "estimatedRowBytes": 0,
+    "dirtyStates": 0
+  },
+  "after78Ranges": {
+    "states": 78,
+    "rows": 36448,
+    "estimatedRowBytes": 5756678,
+    "dirtyStates": 0
+  },
+  "cold": {
+    "p50Ms": 27.18,
+    "p95Ms": 53.48,
+    "p99Ms": 121.21
+  },
+  "hot": {
+    "p50Ms": 5.4,
+    "p95Ms": 8.45,
+    "p99Ms": 217.61
+  },
+  "rebuildMs": 61.83,
+  "dirtyAfterJanuaryEdit": [
+    {
+      "accountId": "1b44d814-01ba-4df9-a6be-6dded00941fa",
+      "periodFrom": "2026-01",
+      "periodTo": "2026-01"
+    },
+    {
+      "accountId": "1b44d814-01ba-4df9-a6be-6dded00941fa",
+      "periodFrom": "2026-01",
+      "periodTo": "2026-02"
+    },
+    {
+      "accountId": "1b44d814-01ba-4df9-a6be-6dded00941fa",
+      "periodFrom": "2026-01",
+      "periodTo": "2026-03"
+    },
+    {
+      "accountId": "1b44d814-01ba-4df9-a6be-6dded00941fa",
+      "periodFrom": "2026-01",
+      "periodTo": "2026-04"
+    },
+    {
+      "accountId": "1b44d814-01ba-4df9-a6be-6dded00941fa",
+      "periodFrom": "2026-01",
+      "periodTo": "2026-05"
+    },
+    {
+      "accountId": "1b44d814-01ba-4df9-a6be-6dded00941fa",
+      "periodFrom": "2026-01",
+      "periodTo": "2026-06"
+    },
+    {
+      "accountId": "1b44d814-01ba-4df9-a6be-6dded00941fa",
+      "periodFrom": "2026-01",
+      "periodTo": "2026-07"
+    },
+    {
+      "accountId": "1b44d814-01ba-4df9-a6be-6dded00941fa",
+      "periodFrom": "2026-01",
+      "periodTo": "2026-08"
+    },
+    {
+      "accountId": "1b44d814-01ba-4df9-a6be-6dded00941fa",
+      "periodFrom": "2026-01",
+      "periodTo": "2026-09"
+    },
+    {
+      "accountId": "1b44d814-01ba-4df9-a6be-6dded00941fa",
+      "periodFrom": "2026-01",
+      "periodTo": "2026-10"
+    },
+    {
+      "accountId": "1b44d814-01ba-4df9-a6be-6dded00941fa",
+      "periodFrom": "2026-01",
+      "periodTo": "2026-11"
+    },
+    {
+      "accountId": "1b44d814-01ba-4df9-a6be-6dded00941fa",
+      "periodFrom": "2026-01",
+      "periodTo": "2026-12"
+    },
+    {
+      "accountId": "1b44d814-01ba-4df9-a6be-6dded00941fa",
+      "periodFrom": "2026-02",
+      "periodTo": "2026-02"
+    },
+    {
+      "accountId": "1b44d814-01ba-4df9-a6be-6dded00941fa",
+      "periodFrom": "2026-02",
+      "periodTo": "2026-03"
+    },
+    {
+      "accountId": "1b44d814-01ba-4df9-a6be-6dded00941fa",
+      "periodFrom": "2026-02",
+      "periodTo": "2026-04"
+    },
+    {
+      "accountId": "1b44d814-01ba-4df9-a6be-6dded00941fa",
+      "periodFrom": "2026-02",
+      "periodTo": "2026-05"
+    },
+    {
+      "accountId": "1b44d814-01ba-4df9-a6be-6dded00941fa",
+      "periodFrom": "2026-02",
+      "periodTo": "2026-06"
+    },
+    {
+      "accountId": "1b44d814-01ba-4df9-a6be-6dded00941fa",
+      "periodFrom": "2026-02",
+      "periodTo": "2026-07"
+    },
+    {
+      "accountId": "1b44d814-01ba-4df9-a6be-6dded00941fa",
+      "periodFrom": "2026-02",
+      "periodTo": "2026-08"
+    },
+    {
+      "accountId": "1b44d814-01ba-4df9-a6be-6dded00941fa",
+      "periodFrom": "2026-02",
+      "periodTo": "2026-09"
+    },
+    {
+      "accountId": "1b44d814-01ba-4df9-a6be-6dded00941fa",
+      "periodFrom": "2026-02",
+      "periodTo": "2026-10"
+    },
+    {
+      "accountId": "1b44d814-01ba-4df9-a6be-6dded00941fa",
+      "periodFrom": "2026-02",
+      "periodTo": "2026-11"
+    },
+    {
+      "accountId": "1b44d814-01ba-4df9-a6be-6dded00941fa",
+      "periodFrom": "2026-02",
+      "periodTo": "2026-12"
+    },
+    {
+      "accountId": "1b44d814-01ba-4df9-a6be-6dded00941fa",
+      "periodFrom": "2026-03",
+      "periodTo": "2026-03"
+    },
+    {
+      "accountId": "1b44d814-01ba-4df9-a6be-6dded00941fa",
+      "periodFrom": "2026-03",
+      "periodTo": "2026-04"
+    },
+    {
+      "accountId": "1b44d814-01ba-4df9-a6be-6dded00941fa",
+      "periodFrom": "2026-03",
+      "periodTo": "2026-05"
+    },
+    {
+      "accountId": "1b44d814-01ba-4df9-a6be-6dded00941fa",
+      "periodFrom": "2026-03",
+      "periodTo": "2026-06"
+    },
+    {
+      "accountId": "1b44d814-01ba-4df9-a6be-6dded00941fa",
+      "periodFrom": "2026-03",
+      "periodTo": "2026-07"
+    },
+    {
+      "accountId": "1b44d814-01ba-4df9-a6be-6dded00941fa",
+      "periodFrom": "2026-03",
+      "periodTo": "2026-08"
+    },
+    {
+      "accountId": "1b44d814-01ba-4df9-a6be-6dded00941fa",
+      "periodFrom": "2026-03",
+      "periodTo": "2026-09"
+    },
+    {
+      "accountId": "1b44d814-01ba-4df9-a6be-6dded00941fa",
+      "periodFrom": "2026-03",
+      "periodTo": "2026-10"
+    },
+    {
+      "accountId": "1b44d814-01ba-4df9-a6be-6dded00941fa",
+      "periodFrom": "2026-03",
+      "periodTo": "2026-11"
+    },
+    {
+      "accountId": "1b44d814-01ba-4df9-a6be-6dded00941fa",
+      "periodFrom": "2026-03",
+      "periodTo": "2026-12"
+    },
+    {
+      "accountId": "1b44d814-01ba-4df9-a6be-6dded00941fa",
+      "periodFrom": "2026-04",
+      "periodTo": "2026-04"
+    },
+    {
+      "accountId": "1b44d814-01ba-4df9-a6be-6dded00941fa",
+      "periodFrom": "2026-04",
+      "periodTo": "2026-05"
+    },
+    {
+      "accountId": "1b44d814-01ba-4df9-a6be-6dded00941fa",
+      "periodFrom": "2026-04",
+      "periodTo": "2026-06"
+    },
+    {
+      "accountId": "1b44d814-01ba-4df9-a6be-6dded00941fa",
+      "periodFrom": "2026-04",
+      "periodTo": "2026-07"
+    },
+    {
+      "accountId": "1b44d814-01ba-4df9-a6be-6dded00941fa",
+      "periodFrom": "2026-04",
+      "periodTo": "2026-08"
+    },
+    {
+      "accountId": "1b44d814-01ba-4df9-a6be-6dded00941fa",
+      "periodFrom": "2026-04",
+      "periodTo": "2026-09"
+    },
+    {
+      "accountId": "1b44d814-01ba-4df9-a6be-6dded00941fa",
+      "periodFrom": "2026-04",
+      "periodTo": "2026-10"
+    },
+    {
+      "accountId": "1b44d814-01ba-4df9-a6be-6dded00941fa",
+      "periodFrom": "2026-04",
+      "periodTo": "2026-11"
+    },
+    {
+      "accountId": "1b44d814-01ba-4df9-a6be-6dded00941fa",
+      "periodFrom": "2026-04",
+      "periodTo": "2026-12"
+    },
+    {
+      "accountId": "1b44d814-01ba-4df9-a6be-6dded00941fa",
+      "periodFrom": "2026-05",
+      "periodTo": "2026-05"
+    },
+    {
+      "accountId": "1b44d814-01ba-4df9-a6be-6dded00941fa",
+      "periodFrom": "2026-05",
+      "periodTo": "2026-06"
+    },
+    {
+      "accountId": "1b44d814-01ba-4df9-a6be-6dded00941fa",
+      "periodFrom": "2026-05",
+      "periodTo": "2026-07"
+    },
+    {
+      "accountId": "1b44d814-01ba-4df9-a6be-6dded00941fa",
+      "periodFrom": "2026-05",
+      "periodTo": "2026-08"
+    },
+    {
+      "accountId": "1b44d814-01ba-4df9-a6be-6dded00941fa",
+      "periodFrom": "2026-05",
+      "periodTo": "2026-09"
+    },
+    {
+      "accountId": "1b44d814-01ba-4df9-a6be-6dded00941fa",
+      "periodFrom": "2026-05",
+      "periodTo": "2026-10"
+    },
+    {
+      "accountId": "1b44d814-01ba-4df9-a6be-6dded00941fa",
+      "periodFrom": "2026-05",
+      "periodTo": "2026-11"
+    },
+    {
+      "accountId": "1b44d814-01ba-4df9-a6be-6dded00941fa",
+      "periodFrom": "2026-05",
+      "periodTo": "2026-12"
+    },
+    {
+      "accountId": "1b44d814-01ba-4df9-a6be-6dded00941fa",
+      "periodFrom": "2026-06",
+      "periodTo": "2026-06"
+    },
+    {
+      "accountId": "1b44d814-01ba-4df9-a6be-6dded00941fa",
+      "periodFrom": "2026-06",
+      "periodTo": "2026-07"
+    },
+    {
+      "accountId": "1b44d814-01ba-4df9-a6be-6dded00941fa",
+      "periodFrom": "2026-06",
+      "periodTo": "2026-08"
+    },
+    {
+      "accountId": "1b44d814-01ba-4df9-a6be-6dded00941fa",
+      "periodFrom": "2026-06",
+      "periodTo": "2026-09"
+    },
+    {
+      "accountId": "1b44d814-01ba-4df9-a6be-6dded00941fa",
+      "periodFrom": "2026-06",
+      "periodTo": "2026-10"
+    },
+    {
+      "accountId": "1b44d814-01ba-4df9-a6be-6dded00941fa",
+      "periodFrom": "2026-06",
+      "periodTo": "2026-11"
+    },
+    {
+      "accountId": "1b44d814-01ba-4df9-a6be-6dded00941fa",
+      "periodFrom": "2026-06",
+      "periodTo": "2026-12"
+    },
+    {
+      "accountId": "1b44d814-01ba-4df9-a6be-6dded00941fa",
+      "periodFrom": "2026-07",
+      "periodTo": "2026-07"
+    },
+    {
+      "accountId": "1b44d814-01ba-4df9-a6be-6dded00941fa",
+      "periodFrom": "2026-07",
+      "periodTo": "2026-08"
+    },
+    {
+      "accountId": "1b44d814-01ba-4df9-a6be-6dded00941fa",
+      "periodFrom": "2026-07",
+      "periodTo": "2026-09"
+    },
+    {
+      "accountId": "1b44d814-01ba-4df9-a6be-6dded00941fa",
+      "periodFrom": "2026-07",
+      "periodTo": "2026-10"
+    },
+    {
+      "accountId": "1b44d814-01ba-4df9-a6be-6dded00941fa",
+      "periodFrom": "2026-07",
+      "periodTo": "2026-11"
+    },
+    {
+      "accountId": "1b44d814-01ba-4df9-a6be-6dded00941fa",
+      "periodFrom": "2026-07",
+      "periodTo": "2026-12"
+    },
+    {
+      "accountId": "1b44d814-01ba-4df9-a6be-6dded00941fa",
+      "periodFrom": "2026-08",
+      "periodTo": "2026-08"
+    },
+    {
+      "accountId": "1b44d814-01ba-4df9-a6be-6dded00941fa",
+      "periodFrom": "2026-08",
+      "periodTo": "2026-09"
+    },
+    {
+      "accountId": "1b44d814-01ba-4df9-a6be-6dded00941fa",
+      "periodFrom": "2026-08",
+      "periodTo": "2026-10"
+    },
+    {
+      "accountId": "1b44d814-01ba-4df9-a6be-6dded00941fa",
+      "periodFrom": "2026-08",
+      "periodTo": "2026-11"
+    },
+    {
+      "accountId": "1b44d814-01ba-4df9-a6be-6dded00941fa",
+      "periodFrom": "2026-08",
+      "periodTo": "2026-12"
+    },
+    {
+      "accountId": "1b44d814-01ba-4df9-a6be-6dded00941fa",
+      "periodFrom": "2026-09",
+      "periodTo": "2026-09"
+    },
+    {
+      "accountId": "1b44d814-01ba-4df9-a6be-6dded00941fa",
+      "periodFrom": "2026-09",
+      "periodTo": "2026-10"
+    },
+    {
+      "accountId": "1b44d814-01ba-4df9-a6be-6dded00941fa",
+      "periodFrom": "2026-09",
+      "periodTo": "2026-11"
+    },
+    {
+      "accountId": "1b44d814-01ba-4df9-a6be-6dded00941fa",
+      "periodFrom": "2026-09",
+      "periodTo": "2026-12"
+    },
+    {
+      "accountId": "1b44d814-01ba-4df9-a6be-6dded00941fa",
+      "periodFrom": "2026-10",
+      "periodTo": "2026-10"
+    },
+    {
+      "accountId": "1b44d814-01ba-4df9-a6be-6dded00941fa",
+      "periodFrom": "2026-10",
+      "periodTo": "2026-11"
+    },
+    {
+      "accountId": "1b44d814-01ba-4df9-a6be-6dded00941fa",
+      "periodFrom": "2026-10",
+      "periodTo": "2026-12"
+    },
+    {
+      "accountId": "1b44d814-01ba-4df9-a6be-6dded00941fa",
+      "periodFrom": "2026-11",
+      "periodTo": "2026-11"
+    },
+    {
+      "accountId": "1b44d814-01ba-4df9-a6be-6dded00941fa",
+      "periodFrom": "2026-11",
+      "periodTo": "2026-12"
+    },
+    {
+      "accountId": "1b44d814-01ba-4df9-a6be-6dded00941fa",
+      "periodFrom": "2026-12",
+      "periodTo": "2026-12"
+    }
+  ],
+  "unrelatedEmptyAccount": "01a00051-d6d2-480b-98b0-18b3bd8d45eb",
+  "coldSamplesMs": [
+    121.21,
+    18.67,
+    22.35,
+    25.0,
+    27.96,
+    30.26,
+    34.02,
+    37.08,
+    40.57,
+    47.14,
+    48.82,
+    51.69,
+    14.39,
+    15.48,
+    20.01,
+    23.22,
+    26.43,
+    29.46,
+    35.97,
+    35.51,
+    45.58,
+    53.48,
+    50.63,
+    14.01,
+    18.06,
+    23.14,
+    27.18,
+    29.75,
+    32.65,
+    36.09,
+    39.43,
+    44.87,
+    58.64,
+    14.35,
+    19.85,
+    22.9,
+    27.33,
+    32.91,
+    32.36,
+    36.88,
+    37.96,
+    44.4,
+    13.26,
+    16.96,
+    23.29,
+    25.69,
+    30.78,
+    34.38,
+    40.97,
+    43.03,
+    14.49,
+    17.68,
+    23.55,
+    32.31,
+    54.97,
+    50.04,
+    38.31,
+    13.76,
+    17.67,
+    22.74,
+    27.14,
+    29.95,
+    36.05,
+    14.39,
+    17.25,
+    24.54,
+    26.71,
+    35.64,
+    14.44,
+    23.58,
+    23.29,
+    28.09,
+    13.72,
+    17.59,
+    23.41,
+    14.43,
+    19.24,
+    14.09
+  ],
+  "hotSamplesMs": [
+    6.84,
+    6.99,
+    8.45,
+    6.95,
+    6.01,
+    5.36,
+    217.61,
+    6.55,
+    6.46,
+    11.87,
+    6.31,
+    5.42,
+    6.08,
+    6.08,
+    5.73,
+    5.51,
+    5.78,
+    5.75,
+    5.51,
+    5.03,
+    5.22,
+    4.81,
+    5.77,
+    6.63,
+    5.67,
+    6.02,
+    5.23,
+    5.46,
+    5.47,
+    4.66,
+    5.29,
+    4.84,
+    5.53,
+    5.23,
+    5.28,
+    6.02,
+    5.63,
+    5.53,
+    5.79,
+    5.16,
+    5.08,
+    5.25,
+    5.29,
+    5.2,
+    5.7,
+    5.28,
+    5.09,
+    5.71,
+    6.02,
+    5.4,
+    4.94,
+    5.41,
+    4.77,
+    12.21,
+    7.74,
+    6.3,
+    4.74,
+    4.63,
+    5.13,
+    4.74,
+    5.19,
+    4.97,
+    5.67,
+    7.98,
+    5.12,
+    4.76,
+    5.24,
+    5.02,
+    5.07,
+    5.51,
+    4.72,
+    5.09,
+    4.81,
+    5.01,
+    4.72,
+    4.65,
+    5.38,
+    5.2
+  ],
+  "notes": "78 different intervals and immediate repeat reads, one account, 12 months. Row bytes via pg_column_size exclude index/page overhead."
+}
