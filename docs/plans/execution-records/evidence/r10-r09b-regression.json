@@ -1,0 +1,65 @@
+{
+  "time": "2026-11-14T09:35:51.109015",
+  "fixture": {
+    "ledgerId": "b0b4c582-6aca-4c46-ac7c-ba423e251ae0",
+    "accountId": "94226545-d818-49f9-b4d7-e2543e51873b",
+    "otherAccountId": "cbc6662c-df19-48ab-ac5a-279f2b59bcf5",
+    "dimensionTypeId": "a30873b2-1a01-43a3-bdb0-0f26f6c69da8",
+    "values": [
+      "82af06a3-c524-4772-8571-bf2ea403fc56",
+      "226e32d3-1c8e-43b0-b2d5-20d9210d5052",
+      "df1659d2-bbd6-464a-b4da-12148b1c80b4"
+    ],
+    "templates": [
+      "64a5e03b-c012-4698-aa80-dfaaae07b8e8",
+      "91927e44-1949-4a65-a9ab-cc44a41e4986",
+      "aac71c22-5be1-4ee8-bc77-3839cde6da78",
+      "fb23580b-314e-4645-8433-cc4b05e50d80"
+    ],
+    "size": 120
+  },
+  "checks": [
+    "numeric 1/2/10, equal numeric text tie, 64 digit number and one-row boundaries",
+    "first page IDs, eight amounts, twelve balance fields and exact total match facts",
+    "deep page IDs, eight amounts, twelve balance fields and exact total match facts",
+    "last page IDs, eight amounts, twelve balance fields and exact total match facts",
+    "out of range page IDs, eight amounts, twelve balance fields and exact total match facts",
+    "currency page IDs, eight amounts, twelve balance fields and exact total match facts",
+    "filter page IDs, eight amounts, twelve balance fields and exact total match facts",
+    "empty page IDs, eight amounts, twelve balance fields and exact total match facts",
+    "later opening page IDs, eight amounts, twelve balance fields and exact total match facts",
+    "cross month page page IDs, eight amounts, twelve balance fields and exact total match facts",
+    "historical combination/currency replacement, negative multi-line voucher and page split",
+    "first page IDs, eight amounts, twelve balance fields and exact total match facts",
+    "deep page IDs, eight amounts, twelve balance fields and exact total match facts",
+    "last page IDs, eight amounts, twelve balance fields and exact total match facts",
+    "out of range page IDs, eight amounts, twelve balance fields and exact total match facts",
+    "currency page IDs, eight amounts, twelve balance fields and exact total match facts",
+    "filter page IDs, eight amounts, twelve balance fields and exact total match facts",
+    "empty page IDs, eight amounts, twelve balance fields and exact total match facts",
+    "later opening page IDs, eight amounts, twelve balance fields and exact total match facts",
+    "cross month page page IDs, eight amounts, twelve balance fields and exact total match facts",
+    "historical deletion rebuilds following monthly checkpoints and accurate count",
+    "page validation and ledger-owned account validation retained",
+    "concurrent commit retains old READY balances, lines and count in one RR snapshot",
+    "next snapshot rejects dirty projection instead of mixing new facts with old balances",
+    "first page IDs, eight amounts, twelve balance fields and exact total match facts",
+    "deep page IDs, eight amounts, twelve balance fields and exact total match facts",
+    "last page IDs, eight amounts, twelve balance fields and exact total match facts",
+    "out of range page IDs, eight amounts, twelve balance fields and exact total match facts",
+    "currency page IDs, eight amounts, twelve balance fields and exact total match facts",
+    "filter page IDs, eight amounts, twelve balance fields and exact total match facts",
+    "empty page IDs, eight amounts, twelve balance fields and exact total match facts",
+    "later opening page IDs, eight amounts, twelve balance fields and exact total match facts",
+    "cross month page page IDs, eight amounts, twelve balance fields and exact total match facts",
+    "explicit recovery restores new fact-consistent pages after concurrent deletion",
+    "all dimension queries create zero ordinary checkpoint states"
+  ],
+  "count": 35,
+  "snapshotGate": {
+    "holderPid": 20556,
+    "readerPid": 13732
+  },
+  "ordinaryCacheStates": 0,
+  "legacyNullIds": "Not HTTP tested: current schema forbids null combination IDs; no schema weakening performed"
+}
