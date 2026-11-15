@@ -14,7 +14,7 @@ public final class AgentContextResponses {
                     "get_operator_context", "get_current_user", "list_ledgers", "get_ledger",
                     "get_ledger_role", "get_ledger_context")),
             new ToolGroup("ledger", List.of(
-                    "create_ledger", "update_ledger", "list_periods", "close_period", "reopen_period",
+                    "create_ledger", "update_ledger", "list_periods", "extend_accounting_periods", "close_period", "reopen_period",
                     "backup_ledger", "restore_ledger")),
             new ToolGroup("accounts", List.of(
                     "list_accounting_standards", "get_accounting_standard", "list_accounts", "search_accounts",

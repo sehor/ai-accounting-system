@@ -1,13 +1,22 @@
 package com.example.accounting.agent;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.*;
+import static org.mockito.Mockito.*;
 
+import com.example.accounting.identity.CurrentUserResolver;
+import com.example.accounting.reporting.ReportingService;
+import com.example.accounting.reporting.FinanceQueryRequests;
+import com.example.accounting.agent.internal.AsyncAgentToolAuditService;
+import com.example.accounting.shared.json.ApplicationJsonConfiguration;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Set;
+import java.util.UUID;
 import java.util.stream.Collectors;
 import org.junit.jupiter.api.Test;
 import org.springframework.ai.mcp.annotation.McpTool;
+import org.springframework.ai.mcp.annotation.McpToolParam;
 
 class FinanceMcpToolsTest {
 
@@ -26,6 +35,8 @@ class FinanceMcpToolsTest {
                 "create_dimension_value", "create_accounting_experience", "create_ledger",
                 "create_voucher", "create_voucher_draft",
                 "create_voucher_draft_from_document", "create_voucher_draft_from_document_standard",
+                "get_document_voucher_draft", "update_document_voucher_draft", "confirm_document_voucher_draft",
+                "extend_accounting_periods",
                 "check_account_reconstruction_eligibility", "delete_account", "delete_voucher", "download_document",
                 "ensure_account", "export_account_template", "export_accounts", "export_kingdee_vouchers",
                 "export_report", "export_report_range", "extract_document", "finance_query", "finance_query_advanced",
@@ -49,6 +60,36 @@ class FinanceMcpToolsTest {
         assertThat(names).doesNotContain("decide_account_import_row", "decide_account_import_rows");
         assertThat(names).noneMatch(name -> name.matches(".*(audit|member).*")
                 || name.equals("list_members") || name.equals("update_member") || name.equals("remove_member"));
+    }
+
+    @Test
+    void advancedQueryForwardsDimensionGroupingAndPreservesLegacyCalls() {
+        var users = mock(CurrentUserResolver.class);
+        var reports = mock(ReportingService.class);
+        UUID actor = UUID.randomUUID(), ledger = UUID.randomUUID(), dimension = UUID.randomUUID();
+        when(users.resolveAuthenticatedUser()).thenReturn(actor);
+        var tools = new FinanceMcpTools(users, null, null, null, null, null, null, null, null,
+                reports, null, null, null, null, null, mock(AsyncAgentToolAuditService.class), null,
+                ApplicationJsonConfiguration.newMapper());
+
+        tools.financeQueryAdvanced(ledger, "BALANCE", "2026-06", "2026-10",
+                List.of("ACCOUNT", "DIMENSION"), null, List.of(dimension));
+        verify(reports).financeQuery(eq(actor), eq(ledger), argThat(request ->
+                request.dimensionGroupTypeIds().equals(List.of(dimension))));
+        tools.financeQueryAdvanced(ledger, "DEBIT", "2026-06", "2026-10", List.of("ACCOUNT"), null);
+        verify(reports).financeQuery(eq(actor), eq(ledger), argThat(request ->
+                request.metric().equals("DEBIT") && request.dimensionGroupTypeIds().isEmpty()));
+    }
+
+    @Test
+    void advancedQuerySchemaRequiresPeriodsButKeepsDimensionGroupingOptional() throws Exception {
+        var method = FinanceMcpTools.class.getMethod("financeQueryAdvanced", UUID.class, String.class,
+                String.class, String.class, List.class, FinanceQueryRequests.Filters.class, List.class);
+        var parameters = method.getParameters();
+        assertThat(parameters[2].getAnnotation(McpToolParam.class).required()).isTrue();
+        assertThat(parameters[3].getAnnotation(McpToolParam.class).required()).isTrue();
+        assertThat(parameters[6].getName()).isEqualTo("dimensionGroupTypeIds");
+        assertThat(parameters[6].getAnnotation(McpToolParam.class).required()).isFalse();
     }
 
     @Test
