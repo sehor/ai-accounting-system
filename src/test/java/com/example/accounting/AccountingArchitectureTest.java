@@ -12,6 +12,7 @@ import com.example.accounting.identity.IdentityService;
 import com.example.accounting.ledger.LedgerService;
 import com.example.accounting.ledger.AccountExchangeService;
 import com.example.accounting.ledger.internal.application.AccountWorkbookParser;
+import com.example.accounting.ledger.internal.domain.AccountCodeRuleInference;
 import com.tngtech.archunit.core.importer.ClassFileImporter;
 import com.example.accounting.reporting.ReportingService;
 import com.example.accounting.voucher.VoucherService;
@@ -26,6 +27,17 @@ import org.springframework.jdbc.core.JdbcOperations;
 import org.springframework.stereotype.Service;
 
 class AccountingArchitectureTest {
+
+    @Test
+    void accountCodeRuleInferenceHasNoApplicationOrPersistenceDependency() {
+        noClasses().that().haveFullyQualifiedName(AccountCodeRuleInference.class.getName())
+                .should().dependOnClassesThat().resideInAnyPackage(
+                        "org.springframework..",
+                        "com.example.accounting.ledger.internal.application..",
+                        "com.example.accounting.ledger.internal.persistence..",
+                        "com.example.accounting.ledger.internal.port..")
+                .check(new ClassFileImporter().importClasses(AccountCodeRuleInference.class));
+    }
 
     @Test
     void accountWorkbookParsingDoesNotDependOnPersistence() {
