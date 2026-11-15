@@ -1,5 +1,8 @@
 package com.example.accounting.documents.internal.persistence;
 
+import com.example.accounting.shared.json.ApplicationJsonConfiguration;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Qualifier;
 import com.example.accounting.documents.DocumentDraft;
 import com.example.accounting.documents.internal.port.DocumentDraftRepository;
 import com.fasterxml.jackson.core.JsonProcessingException;
@@ -14,9 +17,17 @@ import org.springframework.stereotype.Repository;
 @Repository
 public class JdbcDocumentDraftRepository implements DocumentDraftRepository {
     private final JdbcTemplate jdbc;
-    private final ObjectMapper mapper = new ObjectMapper().findAndRegisterModules();
+    private final ObjectMapper mapper;
 
-    public JdbcDocumentDraftRepository(JdbcTemplate jdbc) { this.jdbc = jdbc; }
+    @Autowired
+    public JdbcDocumentDraftRepository(JdbcTemplate jdbc,
+            @Qualifier(ApplicationJsonConfiguration.MAPPER_BEAN) ObjectMapper applicationJson) { this.jdbc = jdbc;
+        this.mapper = applicationJson;
+    }
+
+    public JdbcDocumentDraftRepository(JdbcTemplate jdbc) {
+        this(jdbc, ApplicationJsonConfiguration.newMapper());
+    }
 
     @Override
     public void lockLedger(UUID ledgerId) {

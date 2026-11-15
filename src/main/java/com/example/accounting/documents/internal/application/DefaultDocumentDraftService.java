@@ -1,5 +1,8 @@
 package com.example.accounting.documents.internal.application;
 
+import com.example.accounting.shared.json.ApplicationJsonConfiguration;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Qualifier;
 import com.example.accounting.documents.DocumentDraft;
 import com.example.accounting.documents.DocumentDraftService;
 import com.example.accounting.documents.DocumentService;
@@ -31,16 +34,24 @@ public class DefaultDocumentDraftService implements DocumentDraftService {
     private final VoucherService vouchers;
     private final LedgerAccessService access;
     private final Validator validator;
-    private final ObjectMapper mapper = new ObjectMapper().findAndRegisterModules();
+    private final ObjectMapper mapper;
 
+    @Autowired
     public DefaultDocumentDraftService(DocumentDraftRepository drafts, ExtractionRepository extractions,
-            DocumentService documents, VoucherService vouchers, LedgerAccessService access, Validator validator) {
+            DocumentService documents, VoucherService vouchers, LedgerAccessService access, Validator validator,
+            @Qualifier(ApplicationJsonConfiguration.MAPPER_BEAN) ObjectMapper applicationJson) {
         this.drafts = drafts;
         this.extractions = extractions;
         this.documents = documents;
         this.vouchers = vouchers;
         this.access = access;
         this.validator = validator;
+        this.mapper = applicationJson;
+    }
+
+    public DefaultDocumentDraftService(DocumentDraftRepository drafts, ExtractionRepository extractions,
+            DocumentService documents, VoucherService vouchers, LedgerAccessService access, Validator validator) {
+        this(drafts, extractions, documents, vouchers, access, validator, ApplicationJsonConfiguration.newMapper());
     }
 
     @Override

@@ -1,5 +1,8 @@
 package com.example.accounting.ledger;
 
+import com.example.accounting.shared.json.ApplicationJsonConfiguration;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Qualifier;
 import com.fasterxml.jackson.databind.DeserializationFeature;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.math.BigDecimal;
@@ -25,14 +28,22 @@ public class AccountAiMapper {
     private final String apiKey;
     private final HttpClient client = HttpClient.newBuilder()
             .connectTimeout(Duration.ofSeconds(5)).build();
-    private final ObjectMapper objectMapper = new ObjectMapper().findAndRegisterModules()
-            .enable(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES);
+    private final ObjectMapper objectMapper;
+
+    @Autowired
+    public AccountAiMapper(
+            @Value("${app.accounts.ai-url:}") String endpoint,
+            @Value("${app.accounts.ai-api-key:}") String apiKey,
+            @Qualifier(ApplicationJsonConfiguration.MAPPER_BEAN) ObjectMapper applicationJson) {
+        this.endpoint = endpoint == null ? "" : endpoint.trim();
+        this.apiKey = apiKey == null ? "" : apiKey.trim();
+        this.objectMapper = applicationJson.copy().enable(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES);
+    }
 
     public AccountAiMapper(
             @Value("${app.accounts.ai-url:}") String endpoint,
             @Value("${app.accounts.ai-api-key:}") String apiKey) {
-        this.endpoint = endpoint == null ? "" : endpoint.trim();
-        this.apiKey = apiKey == null ? "" : apiKey.trim();
+        this(endpoint, apiKey, ApplicationJsonConfiguration.newMapper());
     }
 
     public Result suggest(List<Source> sources, List<Target> targets) {

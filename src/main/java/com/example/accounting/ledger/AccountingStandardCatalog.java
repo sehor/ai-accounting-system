@@ -1,5 +1,8 @@
 package com.example.accounting.ledger;
 
+import com.example.accounting.shared.json.ApplicationJsonConfiguration;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Qualifier;
 import com.example.accounting.ledger.formula.StandardFormulaValidator;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.io.IOException;
@@ -28,10 +31,11 @@ public class AccountingStandardCatalog {
     private final Map<String, AccountingStandard.Package> packages;
 
     public AccountingStandardCatalog() {
-        this(new ObjectMapper().findAndRegisterModules());
+        this(ApplicationJsonConfiguration.newMapper());
     }
 
-    public AccountingStandardCatalog(ObjectMapper objectMapper) {
+    @Autowired
+    public AccountingStandardCatalog(@Qualifier(ApplicationJsonConfiguration.MAPPER_BEAN) ObjectMapper objectMapper) {
         Map<String, AccountingStandard.Package> loaded = new LinkedHashMap<>();
         StandardFormulaValidator formulaValidator = new StandardFormulaValidator();
         for (String resource : RESOURCES) {

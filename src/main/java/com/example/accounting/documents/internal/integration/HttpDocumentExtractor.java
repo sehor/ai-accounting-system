@@ -1,5 +1,8 @@
 package com.example.accounting.documents.internal.integration;
 
+import com.example.accounting.shared.json.ApplicationJsonConfiguration;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Qualifier;
 import com.example.accounting.documents.DocumentResponses;
 import com.example.accounting.documents.internal.port.DocumentExtractor;
 import com.example.accounting.shared.web.ApiProblemException;
@@ -22,15 +25,23 @@ import org.springframework.stereotype.Component;
 public class HttpDocumentExtractor implements DocumentExtractor {
 
     private static final int MAX_RESPONSE_BYTES = 1024 * 1024;
-    private final ObjectMapper objectMapper = new ObjectMapper().findAndRegisterModules();
+    private final ObjectMapper objectMapper;
     private final String endpoint;
     private final String apiKey;
     private final HttpClient client = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(10)).build();
 
+    @Autowired
     public HttpDocumentExtractor(@Value("${app.documents.extractor-url:}") String endpoint,
-                                 @Value("${app.documents.extractor-api-key:}") String apiKey) {
+                                 @Value("${app.documents.extractor-api-key:}") String apiKey,
+            @Qualifier(ApplicationJsonConfiguration.MAPPER_BEAN) ObjectMapper applicationJson) {
         this.endpoint = endpoint;
         this.apiKey = apiKey;
+        this.objectMapper = applicationJson;
+    }
+
+    public HttpDocumentExtractor(@Value("${app.documents.extractor-url:}") String endpoint,
+                                 @Value("${app.documents.extractor-api-key:}") String apiKey) {
+        this(endpoint, apiKey, ApplicationJsonConfiguration.newMapper());
     }
 
     @Override
