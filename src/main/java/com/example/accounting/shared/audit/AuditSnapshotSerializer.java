@@ -1,5 +1,8 @@
 package com.example.accounting.shared.audit;
 
+import com.example.accounting.shared.json.ApplicationJsonConfiguration;
+import org.springframework.beans.factory.annotation.Qualifier;
+import org.springframework.beans.factory.annotation.Autowired;
 import com.example.accounting.shared.web.ApiProblemException;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -12,10 +15,11 @@ public class AuditSnapshotSerializer {
     private final ObjectMapper objectMapper;
 
     public AuditSnapshotSerializer() {
-        this(new ObjectMapper().findAndRegisterModules());
+        this(ApplicationJsonConfiguration.newMapper());
     }
 
-    public AuditSnapshotSerializer(ObjectMapper objectMapper) {
+    @Autowired
+    public AuditSnapshotSerializer(@Qualifier(ApplicationJsonConfiguration.MAPPER_BEAN) ObjectMapper objectMapper) {
         this.objectMapper = objectMapper;
     }
 

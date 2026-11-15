@@ -1,5 +1,7 @@
 package com.example.accounting.agent;
 
+import com.example.accounting.shared.json.ApplicationJsonConfiguration;
+import org.springframework.beans.factory.annotation.Qualifier;
 import com.example.accounting.agent.internal.AsyncAgentToolAuditService;
 import com.example.accounting.identity.CurrentUserResolver;
 import com.example.accounting.identity.IdentityService;
@@ -74,7 +76,7 @@ public class FinanceMcpTools {
     private final JobService jobService;
     private final AsyncAgentToolAuditService audits;
     private final Validator validator;
-    private final ObjectMapper objectMapper = new ObjectMapper().findAndRegisterModules();
+    private final ObjectMapper objectMapper;
 
     public FinanceMcpTools(CurrentUserResolver currentUserResolver, IdentityService identityService,
                            AccountingExperienceService experienceService,
@@ -85,7 +87,8 @@ public class FinanceMcpTools {
                            ReportingService reportingService, VoucherService voucherService,
                            DocumentService documentService, ExtractionService extractionService,
                            com.example.accounting.documents.DocumentDraftService documentDraftService,
-                           JobService jobService, AsyncAgentToolAuditService audits, Validator validator) {
+                           JobService jobService, AsyncAgentToolAuditService audits, Validator validator,
+                           @Qualifier(ApplicationJsonConfiguration.MAPPER_BEAN) ObjectMapper objectMapper) {
         this.currentUserResolver = currentUserResolver;
         this.identityService = identityService;
         this.experienceService = experienceService;
@@ -103,6 +106,7 @@ public class FinanceMcpTools {
         this.jobService = jobService;
         this.audits = audits;
         this.validator = validator;
+        this.objectMapper = objectMapper;
     }
 
     @McpTool(name = "list_ledgers", description = "List ledgers")

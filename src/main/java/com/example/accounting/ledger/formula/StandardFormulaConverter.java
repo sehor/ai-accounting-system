@@ -16,6 +16,7 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.ArrayList;
 import java.util.List;
 import org.springframework.stereotype.Component;
+import org.springframework.beans.factory.annotation.Autowired;
 
 /**
  * Converts the legacy SME/CAS standard package definitions into the canonical
@@ -98,6 +99,7 @@ public class StandardFormulaConverter {
         this(new FormulaParser());
     }
 
+    @Autowired
     public StandardFormulaConverter(FormulaParser parser) {
         this.parser = parser;
     }
