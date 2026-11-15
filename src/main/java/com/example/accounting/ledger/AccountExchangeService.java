@@ -5,6 +5,7 @@ import static com.example.accounting.ledger.internal.application.AccountWorkbook
 
 import com.example.accounting.ledger.internal.application.AccountWorkbookParser;
 import com.example.accounting.ledger.internal.application.AccountImportPreflight;
+import com.example.accounting.ledger.internal.application.AccountImportDecisions;
 import com.example.accounting.ledger.internal.domain.AccountCodeRuleInference;
 import com.example.accounting.shared.json.ApplicationJsonConfiguration;
 import org.springframework.beans.factory.annotation.Qualifier;
@@ -64,6 +65,7 @@ public class AccountExchangeService {
     private final ObjectMapper objectMapper;
     private final AccountWorkbookParser workbookParser;
     private final AccountImportPreflight preflight;
+    private final AccountImportDecisions importDecisions;
 
     @Autowired
     public AccountExchangeService(
@@ -81,6 +83,7 @@ public class AccountExchangeService {
         this.objectMapper = objectMapper;
         this.workbookParser = workbookParser;
         this.preflight = preflight;
+        this.importDecisions = new AccountImportDecisions(ledgers, imports);
     }
 
     public AccountExchangeService(
@@ -326,7 +329,7 @@ public class AccountExchangeService {
         requireWrite(actorId, ledgerId);
         ImportHeader header = importHeader(ledgerId, importId);
         requirePreview(header);
-        applyDecision(actorId, ledgerId, importId, rowNo, decision);
+        importDecisions.decide(actorId, ledgerId, importId, rowNo, decisionInput(decision));
         return get(actorId, ledgerId, importId);
     }
 
@@ -336,73 +339,22 @@ public class AccountExchangeService {
         requireWrite(actorId, ledgerId);
         ImportHeader header = importHeader(ledgerId, importId);
         requirePreview(header);
-        if (decisions == null || decisions.isEmpty()) {
-            throw problem(422, "ACCOUNT_IMPORT_DECISIONS_REQUIRED", "Import decisions are required",
-                    "Provide one decision for every account import row");
-        }
-        Set<Integer> rowNumbers = new HashSet<>();
-        for (RowDecision rowDecision : decisions) {
-            if (rowDecision == null || !rowNumbers.add(rowDecision.rowNo())) {
-                throw problem(422, "ACCOUNT_IMPORT_DECISION_INVALID", "Invalid import decision",
-                        "Each import row must have exactly one decision");
-            }
-        }
-        Set<Integer> expectedRowNumbers = imports.previewRows(importId).stream()
-                .map(AccountImportRepository.PreviewRow::rowNo)
-                .collect(Collectors.toSet());
-        if (!expectedRowNumbers.containsAll(rowNumbers)) {
-            throw problem(404, "ACCOUNT_IMPORT_ROW_NOT_FOUND", "Import row not found",
-                    "Every decision must target a row in this import");
-        }
-        if (rowNumbers.size() != expectedRowNumbers.size()
-                || !rowNumbers.containsAll(expectedRowNumbers)) {
-            throw problem(422, "ACCOUNT_IMPORT_DECISIONS_INCOMPLETE", "Import decisions are incomplete",
-                    "Submit exactly one decision for every preview row in a single call");
-        }
-        for (RowDecision rowDecision : decisions) {
-            applyDecision(actorId, ledgerId, importId, rowDecision.rowNo(), rowDecision.decision());
-        }
+        var inputs = decisions == null ? null : decisions.stream()
+                .map(row -> row == null ? null : new AccountImportDecisions.RowDecision(row.rowNo(), decisionInput(row.decision())))
+                .toList();
+        importDecisions.decideAll(actorId, ledgerId, importId, inputs);
         return get(actorId, ledgerId, importId);
+    }
+
+    private static AccountImportDecisions.Decision decisionInput(Decision decision) {
+        return decision == null ? null : new AccountImportDecisions.Decision(
+                decision.action(), decision.targetAccountId(), decision.accountCode());
     }
 
     private void requirePreview(ImportHeader header) {
         if (!"PREVIEW".equals(header.status())) {
             throw problem(409, "ACCOUNT_IMPORT_STATE_INVALID", "Account import cannot be changed",
                     "Only a preview import can be edited");
-        }
-    }
-
-    private void applyDecision(
-            UUID actorId, UUID ledgerId, UUID importId, int rowNo, Decision decision) {
-        if (decision == null) {
-            throw problem(422, "ACCOUNT_IMPORT_DECISION_INVALID", "Invalid import decision",
-                    "Every import row decision needs an action");
-        }
-        String action = decision.action() == null ? "CREATE" : decision.action().toUpperCase(Locale.ROOT);
-        if ("UPDATE".equals(action)) {
-            throw problem(422, "ACCOUNT_IMPORT_DECISION_UNSUPPORTED", "Unsupported import decision",
-                    "当前导入模式不支持 UPDATE 决策，如需更新科目请在科目管理页面修改或使用 OVERWRITE 全量重构");
-        }
-        UUID target = "MAP".equals(action) ? decision.targetAccountId() : null;
-        Long targetVersion = null;
-        if ("MAP".equals(action) && target != null) {
-            LedgerResponses.Account account = ledgers.findAccount(actorId, ledgerId, target);
-            targetVersion = account.version();
-        }
-        if (decision.accountCode() != null) {
-            String originalCode = imports.previewRows(importId).stream()
-                    .filter(row -> row.rowNo() == rowNo)
-                    .map(AccountImportRepository.PreviewRow::accountCode)
-                    .findFirst().orElse(null);
-            if (!decision.accountCode().equals(originalCode)) {
-                throw problem(422, "ACCOUNT_IMPORT_CODE_IMMUTABLE", "Import account code cannot be changed",
-                        "预检后不能修改科目编码，请修改文件并重新上传");
-            }
-        }
-        int updated = imports.decide(importId, rowNo, action, target, targetVersion);
-        if (updated != 1) {
-            throw problem(404, "ACCOUNT_IMPORT_ROW_NOT_FOUND", "Import row not found",
-                    "The import row does not exist");
         }
     }
 
