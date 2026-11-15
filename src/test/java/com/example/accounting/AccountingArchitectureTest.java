@@ -14,6 +14,7 @@ import com.example.accounting.ledger.AccountExchangeService;
 import com.example.accounting.ledger.internal.application.AccountWorkbookParser;
 import com.example.accounting.ledger.internal.application.AccountImportPreflight;
 import com.example.accounting.ledger.internal.application.AccountImportDecisions;
+import com.example.accounting.ledger.internal.application.AccountImportCommit;
 import com.example.accounting.ledger.internal.domain.AccountCodeRuleInference;
 import com.tngtech.archunit.core.importer.ClassFileImporter;
 import com.example.accounting.reporting.ReportingService;
@@ -29,6 +30,14 @@ import org.springframework.jdbc.core.JdbcOperations;
 import org.springframework.stereotype.Service;
 
 class AccountingArchitectureTest {
+
+    @Test
+    void accountImportCommitUsesPersistencePorts() {
+        noClasses().that().haveFullyQualifiedName(AccountImportCommit.class.getName())
+                .should().dependOnClassesThat().resideInAPackage(
+                        "com.example.accounting.ledger.internal.persistence..")
+                .check(new ClassFileImporter().importClasses(AccountImportCommit.class));
+    }
 
     @Test
     void accountImportDecisionsUseThePersistencePortWithoutFacadeDependency() {

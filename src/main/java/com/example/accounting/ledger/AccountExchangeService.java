@@ -6,6 +6,7 @@ import static com.example.accounting.ledger.internal.application.AccountWorkbook
 import com.example.accounting.ledger.internal.application.AccountWorkbookParser;
 import com.example.accounting.ledger.internal.application.AccountImportPreflight;
 import com.example.accounting.ledger.internal.application.AccountImportDecisions;
+import com.example.accounting.ledger.internal.application.AccountImportCommit;
 import com.example.accounting.ledger.internal.domain.AccountCodeRuleInference;
 import com.example.accounting.shared.json.ApplicationJsonConfiguration;
 import org.springframework.beans.factory.annotation.Qualifier;
@@ -61,11 +62,11 @@ public class AccountExchangeService {
     private final AccountManagementRepository accounts;
     private final AccountImportRepository imports;
     private final AccountAiMapper aiMapper;
-    private final LedgerBackupService backups;
     private final ObjectMapper objectMapper;
     private final AccountWorkbookParser workbookParser;
     private final AccountImportPreflight preflight;
     private final AccountImportDecisions importDecisions;
+    private final AccountImportCommit importCommit;
 
     @Autowired
     public AccountExchangeService(
@@ -79,11 +80,11 @@ public class AccountExchangeService {
         this.accounts = accounts;
         this.imports = imports;
         this.aiMapper = aiMapper;
-        this.backups = backups;
         this.objectMapper = objectMapper;
         this.workbookParser = workbookParser;
         this.preflight = preflight;
         this.importDecisions = new AccountImportDecisions(ledgers, imports);
+        this.importCommit = new AccountImportCommit(ledgers, accounts, imports, backups, objectMapper);
     }
 
     public AccountExchangeService(
@@ -400,141 +401,9 @@ public class AccountExchangeService {
                     "Resolve all blocking errors before committing the import");
         }
 
-        List<CommitRow> rows = imports.commitRows(importId).stream()
-                .map(row -> new CommitRow(row.rowNo(), imported(row.cleanedJson()), row.targetId(),
-                        row.targetVersion(), row.action(), row.confirmed(), strings(row.issuesJson())))
-                .toList();
-
-        for (CommitRow row : rows) {
-            if ("SKIP".equalsIgnoreCase(row.action()) || "MAP".equalsIgnoreCase(row.action())) {
-                continue;
-            }
-            if ("UPDATE".equalsIgnoreCase(row.action())) {
-                throw problem(422, "ACCOUNT_IMPORT_DECISION_UNSUPPORTED", "Unsupported import decision",
-                        "当前导入模式不支持 UPDATE 决策");
-            }
-            if (row.issues().stream().anyMatch(issue -> issue.startsWith("ERROR:"))) {
-                throw problem(422, "ACCOUNT_IMPORT_UNRESOLVED", "Account import has unresolved rows",
-                        "Every row must be valid before commit");
-            }
-        }
-
-        AccountCodeRule targetRule = header.targetRuleLevel2Width() != null
-                ? new AccountCodeRule(header.targetRuleLevel2Width(), header.targetRuleLevel3Width(), header.targetRuleLevel4Width())
-                : accounts.codeRule(ledgerId);
-
-        Map<String, LedgerResponses.Account> existingByCode = existingAccountsByCode(actorId, ledgerId);
-        Set<String> willExistCodes = header.mode() == ImportMode.APPEND
-                ? new HashSet<>(existingByCode.keySet())
-                : new HashSet<>();
-        for (CommitRow row : rows) {
-            if (!"SKIP".equalsIgnoreCase(row.action()) && !"MAP".equalsIgnoreCase(row.action())) {
-                willExistCodes.add(row.account().values().get("code"));
-            }
-        }
-        for (CommitRow row : rows) {
-            if ("SKIP".equalsIgnoreCase(row.action()) || "MAP".equalsIgnoreCase(row.action())) {
-                continue;
-            }
-            String code = row.account().values().get("code");
-            int level = targetRule.levelOf(code);
-            if (level > 1) {
-                String parentCode = targetRule.parentCode(code).orElse("");
-                if (!willExistCodes.contains(parentCode)) {
-                    throw problem(422, "ACCOUNT_IMPORT_PARENT_SKIPPED", "Parent account skipped or missing",
-                            "科目 " + code + " 的上级科目 " + parentCode + " 被跳过或不存在");
-                }
-            }
-        }
-
-        if (header.mode() == ImportMode.OVERWRITE) {
-            List<ImportBlocker> blockers = accounts.checkReconstructionEligibility(ledgerId);
-            if (!blockers.isEmpty()) {
-                throw problem(409, "ACCOUNT_IMPORT_DISQUALIFIED", "Ledger is not eligible for overwrite",
-                        blockers.getFirst().message());
-            }
-            backups.backupBeforeAccountOverwrite(actorId, ledgerId, importId);
-        }
-
-        // Prepare dimension types
-        Map<String, UUID> dimensionIds = ledgers.listDimensionTypes(actorId, ledgerId).stream()
-                .collect(Collectors.toMap(LedgerResponses.DimensionType::code, LedgerResponses.DimensionType::id));
-        for (CommitRow row : rows) {
-            if ("SKIP".equalsIgnoreCase(row.action()) || "MAP".equalsIgnoreCase(row.action())) {
-                continue;
-            }
-            for (DimensionTypeSeed seed : row.account().dimensionTypes()) {
-                if (!dimensionIds.containsKey(seed.code())) {
-                    LedgerResponses.DimensionType created = ledgers.createDimensionType(actorId, ledgerId,
-                            new LedgerRequests.DimensionTypeCreate(seed.code(), seed.name(), false));
-                    dimensionIds.put(seed.code(), created.id());
-                }
-            }
-        }
-
-        Map<String, UUID> cashFlowIds = accounts.cashFlowItems(ledgerId).stream()
-                .collect(Collectors.toMap(LedgerResponses.CashFlowItem::code, LedgerResponses.CashFlowItem::id));
-
-        List<AccountManagementRepository.ReconstructAccountSeed> accountSeeds = new ArrayList<>();
-        List<AccountManagementRepository.AccountDimensionRequirementSeed> dimSeeds = new ArrayList<>();
-
-        for (CommitRow row : rows) {
-            if ("SKIP".equalsIgnoreCase(row.action()) || "MAP".equalsIgnoreCase(row.action())) {
-                continue;
-            }
-            Map<String, String> v = row.account().values();
-            String code = v.get("code");
-            String name = v.get("name");
-            String parentCode = targetRule.parentCode(code).orElse(null);
-            String category = v.get("category");
-            String normalBalance = v.get("normalBalance");
-            String status = v.get("status");
-            if (status == null || status.isBlank()) {
-                status = "ACTIVE";
-            }
-            String standardAccountKey = emptyToNull(v.get("standardAccountKey"));
-            boolean cashFlowRequired = Boolean.parseBoolean(v.get("cashFlowRequired"));
-            UUID defaultCashFlowItemId = cashFlowIds.get(v.get("defaultCashFlowItemCode"));
-            boolean quantityEnabled = Boolean.parseBoolean(v.get("quantityEnabled"));
-            String unitName = emptyToNull(v.get("unitName"));
-
-            accountSeeds.add(new AccountManagementRepository.ReconstructAccountSeed(
-                    code, name, parentCode, category, normalBalance, status, standardAccountKey,
-                    false, cashFlowRequired, defaultCashFlowItemId, quantityEnabled, unitName));
-
-            for (DimensionRequirementSeed req : row.account().dimensionRequirements()) {
-                UUID dimTypeId = dimensionIds.get(req.code());
-                if (dimTypeId != null) {
-                    dimSeeds.add(new AccountManagementRepository.AccountDimensionRequirementSeed(
-                            code, dimTypeId, req.required()));
-                }
-            }
-        }
-
-        int insertedCount;
-        int deletedCount;
-
-        if (header.mode() == ImportMode.OVERWRITE) {
-            AccountManagementRepository.ReconstructResult result = accounts.reconstructAccounts(
-                    ledgerId, targetRule, accountSeeds, dimSeeds, importId);
-            insertedCount = result.insertedCount();
-            deletedCount = result.deletedCount();
-        } else {
-            for (CommitRow row : rows) {
-                if ("SKIP".equalsIgnoreCase(row.action()) || "MAP".equalsIgnoreCase(row.action())) {
-                    continue;
-                }
-                String code = row.account().values().get("code");
-                if (existingByCode.containsKey(code)) {
-                    throw problem(409, "ACCOUNT_IMPORT_CODE_CONFLICT", "Account code already exists",
-                            "Account code " + code + " already exists in the ledger");
-                }
-            }
-            insertedCount = accounts.appendAccounts(ledgerId, targetRule, accountSeeds, dimSeeds);
-            deletedCount = 0;
-        }
-
-        imports.markCommitted(importId, ledgerId, insertedCount, deletedCount);
+        importCommit.commit(actorId, ledgerId, importId, new AccountImportCommit.Settings(
+                AccountImportCommit.Mode.valueOf(header.mode().name()),
+                header.targetRuleLevel2Width(), header.targetRuleLevel3Width(), header.targetRuleLevel4Width()));
         return get(actorId, ledgerId, importId);
     }
 
@@ -872,18 +741,6 @@ public class AccountExchangeService {
         }
     }
 
-    private Map<String, LedgerResponses.Account> existingAccountsByCode(UUID actorId, UUID ledgerId) {
-        return ledgers.listAccounts(actorId, ledgerId).stream()
-                .collect(Collectors.toMap(LedgerResponses.Account::code, account -> account));
-    }
-
-    private ImportedAccount imported(String json) {
-        Map<String, String> values = map(json);
-        return new ImportedAccount(values,
-                typedList(values.get("dimensionTypes"), new TypeReference<>() {}),
-                typedList(values.get("dimensionRequirements"), new TypeReference<>() {}));
-    }
-
     private <T> List<T> typedList(String json, TypeReference<List<T>> type) {
         if (json == null || json.isBlank()) {
             return List.of();
@@ -1007,28 +864,4 @@ public class AccountExchangeService {
             String codeRuleSourcesJson, String blockersJson, String aiStatus) {
     }
 
-    private record CommitRow(
-            int rowNo, ImportedAccount account, UUID targetAccountId, Long expectedVersion,
-            String action, boolean confirmed, List<String> issues) {
-    }
-
-    private record DimensionTypeSeed(String code, String name) {
-    }
-
-    private record DimensionRequirementSeed(String code, boolean required) {
-    }
-
-    private record ImportedAccount(
-            Map<String, String> values,
-            List<DimensionTypeSeed> dimensionTypes,
-            List<DimensionRequirementSeed> dimensionRequirements) {
-
-        private static String emptyToNull(String value) {
-            return value == null || value.isBlank() ? null : value;
-        }
-    }
-
-    private static String emptyToNull(String value) {
-        return value == null || value.isBlank() ? null : value;
-    }
 }
