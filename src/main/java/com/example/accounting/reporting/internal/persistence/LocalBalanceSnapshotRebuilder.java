@@ -1,5 +1,8 @@
 package com.example.accounting.reporting.internal.persistence;
 
+import com.example.accounting.shared.json.ApplicationJsonConfiguration;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Qualifier;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.util.List;
@@ -18,13 +21,21 @@ public class LocalBalanceSnapshotRebuilder {
     private final JdbcTemplate jdbc;
     private final BalanceSnapshotRebuilder accounts;
     private final DimensionBalanceSnapshotRebuilder dimensions;
-    private final ObjectMapper mapper = new ObjectMapper();
+    private final ObjectMapper mapper;
 
+    @Autowired
     public LocalBalanceSnapshotRebuilder(JdbcTemplate jdbc, BalanceSnapshotRebuilder accounts,
-                                        DimensionBalanceSnapshotRebuilder dimensions) {
+                                        DimensionBalanceSnapshotRebuilder dimensions,
+            @Qualifier(ApplicationJsonConfiguration.MAPPER_BEAN) ObjectMapper applicationJson) {
         this.jdbc = jdbc;
         this.accounts = accounts;
         this.dimensions = dimensions;
+        this.mapper = applicationJson;
+    }
+
+    public LocalBalanceSnapshotRebuilder(JdbcTemplate jdbc, BalanceSnapshotRebuilder accounts,
+                                        DimensionBalanceSnapshotRebuilder dimensions) {
+        this(jdbc, accounts, dimensions, ApplicationJsonConfiguration.newMapper());
     }
 
     public int rebuild(UUID ledgerId, UUID periodId, long applied, long enqueued) {

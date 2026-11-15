@@ -1,5 +1,7 @@
 package com.example.accounting.ledger;
 
+import com.example.accounting.shared.json.ApplicationJsonConfiguration;
+import org.springframework.beans.factory.annotation.Qualifier;
 import com.example.accounting.identity.CurrentUserResolver;
 import com.example.accounting.identity.IdentityService;
 import com.example.accounting.ledger.internal.application.CashFlowTemplateProvisioner;
@@ -96,16 +98,29 @@ public class LedgerBackupService {
             AccountingStandardCatalog standards,
             ReportFormulaMigrationService formulaMigration,
             CashFlowTemplateProvisioner cashFlowProvisioner,
-            BalanceProjectionService projections) {
+            BalanceProjectionService projections,
+            @Qualifier(ApplicationJsonConfiguration.MAPPER_BEAN) ObjectMapper applicationJson) {
         this.access = access;
         this.identities = identities;
         this.repository = repository;
-        this.objectMapper = new ObjectMapper().findAndRegisterModules();
         this.storageRoot = Path.of(storageRoot);
         this.standards = standards;
         this.formulaMigration = formulaMigration;
         this.cashFlowProvisioner = cashFlowProvisioner;
         this.projections = projections;
+        this.objectMapper = applicationJson;
+    }
+
+    public LedgerBackupService(
+            LedgerAccessService access,
+            IdentityService identities,
+            LedgerBackupRepository repository,
+            @Value("${storage.local.root:./data/files}") String storageRoot,
+            AccountingStandardCatalog standards,
+            ReportFormulaMigrationService formulaMigration,
+            CashFlowTemplateProvisioner cashFlowProvisioner,
+            BalanceProjectionService projections) {
+        this(access, identities, repository, storageRoot, standards, formulaMigration, cashFlowProvisioner, projections, ApplicationJsonConfiguration.newMapper());
     }
 
     public LedgerBackupService(

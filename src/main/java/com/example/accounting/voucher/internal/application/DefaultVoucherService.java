@@ -1,5 +1,8 @@
 package com.example.accounting.voucher.internal.application;
 
+import com.example.accounting.shared.json.ApplicationJsonConfiguration;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Qualifier;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.example.accounting.ledger.LedgerAccessService;
@@ -49,17 +52,27 @@ public class DefaultVoucherService implements VoucherService, GeneratedVoucherCo
     private final BalanceProjectionService balanceProjection;
     private final DimensionCombinationStore dimensionCombinations;
     private final CashFlowClassificationReader cashFlowPolicy;
-    private final ObjectMapper objectMapper = new ObjectMapper().findAndRegisterModules();
+    private final ObjectMapper objectMapper;
 
+    @Autowired
     public DefaultVoucherService(VoucherRepository vouchers, LedgerAccessService ledgerAccess,
                                  BalanceProjectionService balanceProjection,
                                  DimensionCombinationStore dimensionCombinations,
-                                 CashFlowClassificationReader cashFlowPolicy) {
+                                 CashFlowClassificationReader cashFlowPolicy,
+            @Qualifier(ApplicationJsonConfiguration.MAPPER_BEAN) ObjectMapper applicationJson) {
         this.vouchers = vouchers;
         this.ledgerAccess = ledgerAccess;
         this.balanceProjection = balanceProjection;
         this.dimensionCombinations = dimensionCombinations;
         this.cashFlowPolicy = cashFlowPolicy;
+        this.objectMapper = applicationJson;
+    }
+
+    public DefaultVoucherService(VoucherRepository vouchers, LedgerAccessService ledgerAccess,
+                                 BalanceProjectionService balanceProjection,
+                                 DimensionCombinationStore dimensionCombinations,
+                                 CashFlowClassificationReader cashFlowPolicy) {
+        this(vouchers, ledgerAccess, balanceProjection, dimensionCombinations, cashFlowPolicy, ApplicationJsonConfiguration.newMapper());
     }
 
     @Transactional

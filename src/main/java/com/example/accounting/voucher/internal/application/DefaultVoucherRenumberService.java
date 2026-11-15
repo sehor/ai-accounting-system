@@ -1,5 +1,8 @@
 package com.example.accounting.voucher.internal.application;
 
+import com.example.accounting.shared.json.ApplicationJsonConfiguration;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Qualifier;
 import com.example.accounting.ledger.LedgerAccessService;
 import com.example.accounting.ledger.LedgerRole;
 import com.example.accounting.shared.web.ApiProblemException;
@@ -29,13 +32,21 @@ public class DefaultVoucherRenumberService implements VoucherRenumberService {
     private final VoucherRenumberRepository repository;
     private final VoucherRepository vouchers;
     private final LedgerAccessService access;
-    private final ObjectMapper json = new ObjectMapper().findAndRegisterModules();
+    private final ObjectMapper json;
 
+    @Autowired
     public DefaultVoucherRenumberService(VoucherRenumberRepository repository, VoucherRepository vouchers,
-                                         LedgerAccessService access) {
+                                         LedgerAccessService access,
+            @Qualifier(ApplicationJsonConfiguration.MAPPER_BEAN) ObjectMapper applicationJson) {
         this.repository = repository;
         this.vouchers = vouchers;
         this.access = access;
+        this.json = applicationJson;
+    }
+
+    public DefaultVoucherRenumberService(VoucherRenumberRepository repository, VoucherRepository vouchers,
+                                         LedgerAccessService access) {
+        this(repository, vouchers, access, ApplicationJsonConfiguration.newMapper());
     }
 
     @Override
