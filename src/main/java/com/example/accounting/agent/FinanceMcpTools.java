@@ -743,7 +743,7 @@ public class FinanceMcpTools {
     }
 
     @McpTool(name = "create_voucher_draft_from_document_standard",
-            description = "Create an editable document draft without posting; complete and confirm separately")
+            description = "Create a document draft without posting")
     @PreAuthorize("isAuthenticated()")
     public com.example.accounting.documents.DocumentDraft createVoucherDraftFromDocumentStandard(
             @McpToolParam UUID ledgerId,
@@ -753,7 +753,7 @@ public class FinanceMcpTools {
                 () -> extractionService.createVoucherDraft(actorId, ledgerId, documentId));
     }
 
-    @McpTool(name = "get_document_voucher_draft", description = "Read a document draft, pending fields and confirmation link")
+    @McpTool(name = "get_document_voucher_draft", description = "Get a document voucher draft")
     @PreAuthorize("isAuthenticated()")
     public com.example.accounting.documents.DocumentDraft getDocumentVoucherDraft(
             @McpToolParam UUID ledgerId, @McpToolParam UUID documentId) {
@@ -762,7 +762,7 @@ public class FinanceMcpTools {
                 () -> documentDraftService.find(actorId, ledgerId, documentId));
     }
 
-    @McpTool(name = "extend_accounting_periods", description = "OWNER only: append consecutive months through targetMonth (YYYY-MM); same target is idempotent; refuses pending/failed projections")
+    @McpTool(name = "extend_accounting_periods", description = "OWNER: append consecutive accounting months")
     @PreAuthorize("isAuthenticated()")
     public List<LedgerResponses.Period> extendAccountingPeriods(@McpToolParam UUID ledgerId, @McpToolParam String targetMonth) {
         UUID actorId = actor();
@@ -770,7 +770,7 @@ public class FinanceMcpTools {
                 () -> ledgerService.extendPeriods(actorId, ledgerId, new LedgerRequests.PeriodExtension(targetMonth)));
     }
 
-    @McpTool(name = "update_document_voucher_draft", description = "Save incomplete document draft without posting; expectedVersion is required")
+    @McpTool(name = "update_document_voucher_draft", description = "Save an incomplete document draft")
     @PreAuthorize("isAuthenticated()")
     public com.example.accounting.documents.DocumentDraft updateDocumentVoucherDraft(
             @McpToolParam UUID ledgerId, @McpToolParam UUID documentId,
@@ -780,7 +780,7 @@ public class FinanceMcpTools {
                 () -> documentDraftService.update(actorId, ledgerId, documentId, request));
     }
 
-    @McpTool(name = "confirm_document_voucher_draft", description = "Explicitly confirm completed document draft and post once; owner/editor only")
+    @McpTool(name = "confirm_document_voucher_draft", description = "OWNER/EDITOR: confirm draft and post once")
     @PreAuthorize("isAuthenticated()")
     public VoucherResponses.Voucher confirmDocumentVoucherDraft(
             @McpToolParam UUID ledgerId, @McpToolParam UUID documentId, @McpToolParam Long expectedVersion) {
@@ -805,7 +805,7 @@ public class FinanceMcpTools {
     public Object financeQuery(
             @McpToolParam UUID ledgerId,
             @McpToolParam(description = "One of trial_balance, balance_sheet, income_statement, general_ledger, sub_ledger") String report,
-            @McpToolParam(description = "Accounting period code, or null for all periods", required = false) String periodCode) {
+            @McpToolParam(description = "YYYY-MM; required for trial_balance, balance_sheet and income_statement; optional for general_ledger and sub_ledger", required = false) String periodCode) {
         UUID actorId = actor();
         return audited(actorId, "finance_query", ledgerId, report + ":" + periodCode,
                 () -> queryReport(actorId, ledgerId, report, periodCode, false));
@@ -817,7 +817,7 @@ public class FinanceMcpTools {
             @McpToolParam UUID ledgerId,
             @McpToolParam(description = "One of trial_balance, balance_sheet, income_statement, general_ledger, sub_ledger")
             String report,
-            @McpToolParam(description = "Accounting period code, or null for all periods", required = false)
+            @McpToolParam(description = "YYYY-MM; required for trial_balance, balance_sheet and income_statement; optional for general_ledger and sub_ledger", required = false)
             String periodCode,
             @McpToolParam(description = "Include parent accounts for trial_balance", required = false)
             boolean includeParents) {
@@ -880,16 +880,25 @@ public class FinanceMcpTools {
     public List<com.example.accounting.reporting.ReportResponses.FinanceQueryLine> financeQueryAdvanced(
             @McpToolParam UUID ledgerId,
             @McpToolParam(description = "Metric: DEBIT, CREDIT, NET, or BALANCE") String metric,
-            @McpToolParam(description = "Starting accounting period, optional", required = false) String periodFrom,
-            @McpToolParam(description = "Ending accounting period, optional", required = false) String periodTo,
+            @McpToolParam(description = "Starting accounting period (YYYY-MM)") String periodFrom,
+            @McpToolParam(description = "Ending accounting period (YYYY-MM)") String periodTo,
             @McpToolParam(description = "Group by ACCOUNT, MONTH, CURRENCY, or DIMENSION") List<String> groupBy,
             @McpToolParam(description = "Optional accountCodes and currency filters", required = false)
-            FinanceQueryRequests.Filters filters) {
+            FinanceQueryRequests.Filters filters,
+            @McpToolParam(description = "One to four dimension type IDs when grouping by DIMENSION", required = false)
+            List<UUID> dimensionGroupTypeIds) {
         UUID actorId = actor();
         FinanceQueryRequests.Query request = new FinanceQueryRequests.Query(
-                metric, periodFrom, periodTo, groupBy, filters);
+                metric, periodFrom, periodTo, groupBy, filters, dimensionGroupTypeIds);
         return audited(actorId, "finance_query_advanced", ledgerId, request.toString(),
                 () -> reportingService.financeQuery(actorId, ledgerId, request));
+    }
+
+    @PreAuthorize("isAuthenticated()")
+    public List<com.example.accounting.reporting.ReportResponses.FinanceQueryLine> financeQueryAdvanced(
+            UUID ledgerId, String metric, String periodFrom, String periodTo,
+            List<String> groupBy, FinanceQueryRequests.Filters filters) {
+        return financeQueryAdvanced(ledgerId, metric, periodFrom, periodTo, groupBy, filters, List.of());
     }
 
     @McpTool(name = "get_voucher", description = "Get voucher")
@@ -1110,7 +1119,7 @@ public class FinanceMcpTools {
     }
 
     @McpTool(name = "create_voucher_draft_from_document",
-            description = "Create an editable extraction draft without posting; complete and confirm separately")
+            description = "Create an extraction draft without posting")
     @PreAuthorize("isAuthenticated()")
     public com.example.accounting.documents.DocumentDraft createVoucherDraftFromDocument(
             @McpToolParam UUID ledgerId,
