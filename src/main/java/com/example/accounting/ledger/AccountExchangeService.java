@@ -1,7 +1,7 @@
 package com.example.accounting.ledger;
 
 import com.example.accounting.ledger.internal.port.AccountManagementRepository;
-import com.example.accounting.ledger.internal.persistence.AccountImportRepository;
+import com.example.accounting.ledger.internal.port.AccountImportRepository;
 import com.example.accounting.shared.web.ApiProblemException;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.core.type.TypeReference;

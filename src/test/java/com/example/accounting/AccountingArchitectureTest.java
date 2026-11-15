@@ -1,6 +1,7 @@
 package com.example.accounting;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noClasses;
 
 import com.example.accounting.agent.AccountingExperienceService;
 import com.example.accounting.audit.AuditService;
@@ -9,6 +10,8 @@ import com.example.accounting.documents.ExtractionService;
 import com.example.accounting.documents.JobService;
 import com.example.accounting.identity.IdentityService;
 import com.example.accounting.ledger.LedgerService;
+import com.example.accounting.ledger.AccountExchangeService;
+import com.tngtech.archunit.core.importer.ClassFileImporter;
 import com.example.accounting.reporting.ReportingService;
 import com.example.accounting.voucher.VoucherService;
 import java.util.List;
@@ -22,6 +25,14 @@ import org.springframework.jdbc.core.JdbcOperations;
 import org.springframework.stereotype.Service;
 
 class AccountingArchitectureTest {
+
+    @Test
+    void accountExchangeDependsOnPersistencePorts() {
+        noClasses().that().haveFullyQualifiedName(AccountExchangeService.class.getName())
+                .should().dependOnClassesThat()
+                .resideInAPackage("com.example.accounting.ledger.internal.persistence..")
+                .check(new ClassFileImporter().importClasses(AccountExchangeService.class));
+    }
 
     @Test
     void applicationServicesExposeInterfaces() {

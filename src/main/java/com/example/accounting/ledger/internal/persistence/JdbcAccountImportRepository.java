@@ -1,6 +1,7 @@
 package com.example.accounting.ledger.internal.persistence;
 
 import com.example.accounting.ledger.AccountCodeRule;
+import com.example.accounting.ledger.internal.port.AccountImportRepository;
 import java.math.BigDecimal;
 import java.util.List;
 import java.util.UUID;
@@ -8,14 +9,15 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
 
 @Repository
-public class AccountImportRepository {
+public class JdbcAccountImportRepository implements AccountImportRepository {
 
     private final JdbcTemplate jdbc;
 
-    public AccountImportRepository(JdbcTemplate jdbc) {
+    public JdbcAccountImportRepository(JdbcTemplate jdbc) {
         this.jdbc = jdbc;
     }
 
+    @Override
     public UUID findByHash(UUID ledgerId, String sha256) {
         return jdbc.query("""
                 select id from account_import
@@ -24,6 +26,7 @@ public class AccountImportRepository {
                 """, rs -> rs.next() ? rs.getObject(1, UUID.class) : null, ledgerId, sha256);
     }
 
+    @Override
     public void create(UUID id, UUID ledgerId, String format, String mode, long ledgerVersion,
                        String filename, String sha256, int rowCount, int errorCount,
                        int insertedCount, int deletedCount,
@@ -45,6 +48,7 @@ public class AccountImportRepository {
                 blockersJson == null ? "[]" : blockersJson, aiStatus, actorId);
     }
 
+    @Override
     public void refreshPreview(UUID importId, UUID ledgerId, String format, String mode, long ledgerVersion,
                                String filename, int rowCount, int errorCount,
                                int insertedCount, int deletedCount,
@@ -71,6 +75,7 @@ public class AccountImportRepository {
         jdbc.update("delete from account_import_row where import_id = ?", importId);
     }
 
+    @Override
     public void addRow(UUID importId, int rowNo, String rawJson, String cleanedJson, String accountCode,
                        UUID targetId, Long targetVersion, String action,
                        BigDecimal confidence, String issuesJson) {
@@ -84,10 +89,12 @@ public class AccountImportRepository {
                 targetVersion, action, confidence, issuesJson);
     }
 
+    @Override
     public void setErrorCount(UUID importId, int errorCount) {
         jdbc.update("update account_import set error_count = ? where id = ?", errorCount, importId);
     }
 
+    @Override
     public Header findHeader(UUID ledgerId, UUID importId) {
         return jdbc.query("""
                 select id, ledger_id, format, coalesce(mode, 'APPEND') as mode, status, ledger_version,
@@ -107,6 +114,7 @@ public class AccountImportRepository {
                 rs.getString("ai_status")) : null, ledgerId, importId);
     }
 
+    @Override
     public List<PreviewRow> previewRows(UUID importId) {
         return jdbc.query("""
                 select row_no, raw_data::text, cleaned_data::text, account_code,
@@ -121,6 +129,7 @@ public class AccountImportRepository {
                 rs.getString("issues")), importId);
     }
 
+    @Override
     public int decide(UUID importId, int rowNo, String action, UUID targetId,
                       Long targetVersion) {
         return jdbc.update("""
@@ -131,6 +140,7 @@ public class AccountImportRepository {
                 """, action, targetId, targetVersion, importId, rowNo);
     }
 
+    @Override
     public List<CommitRow> commitRows(UUID importId) {
         return jdbc.query("""
                 select row_no, cleaned_data::text, target_account_id,
@@ -143,6 +153,7 @@ public class AccountImportRepository {
                 rs.getBoolean("confirmed"), rs.getString("issues")), importId);
     }
 
+    @Override
     public void markCommitted(UUID importId, UUID ledgerId, int insertedCount, int deletedCount) {
         jdbc.update("""
                 update account_import
@@ -151,21 +162,4 @@ public class AccountImportRepository {
                 """, insertedCount, deletedCount, importId, ledgerId);
     }
 
-    public record Header(
-            UUID id, UUID ledgerId, String format, String mode, String status, long ledgerVersion,
-            String filename, String contentSha256, int rowCount, int errorCount, int insertedCount, int deletedCount,
-            Integer targetRuleLevel2Width, Integer targetRuleLevel3Width, Integer targetRuleLevel4Width,
-            String codeRuleSourcesJson, String blockersJson, String aiStatus) {
-    }
-
-    public record PreviewRow(
-            int rowNo, String rawJson, String cleanedJson, String accountCode,
-            UUID targetId, Long targetVersion, String action, boolean confirmed,
-            BigDecimal confidence, String issuesJson) {
-    }
-
-    public record CommitRow(
-            int rowNo, String cleanedJson, UUID targetId, Long targetVersion,
-            String action, boolean confirmed, String issuesJson) {
-    }
 }

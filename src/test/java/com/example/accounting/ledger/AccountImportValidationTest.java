@@ -8,7 +8,7 @@ import static org.mockito.Mockito.*;
 import com.example.accounting.agent.internal.AsyncAgentToolAuditService;
 import com.example.accounting.agent.FinanceMcpTools;
 import com.example.accounting.identity.CurrentUserResolver;
-import com.example.accounting.ledger.internal.persistence.AccountImportRepository;
+import com.example.accounting.ledger.internal.port.AccountImportRepository;
 import com.example.accounting.shared.web.ApiProblemException;
 import java.util.List;
 import java.util.UUID;

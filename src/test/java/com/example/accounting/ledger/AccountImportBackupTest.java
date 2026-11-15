@@ -5,7 +5,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.Mockito.*;
 
-import com.example.accounting.ledger.internal.persistence.AccountImportRepository;
+import com.example.accounting.ledger.internal.port.AccountImportRepository;
 import com.example.accounting.ledger.internal.port.AccountManagementRepository;
 import com.example.accounting.ledger.internal.port.LedgerBackupRepository;
 import com.example.accounting.shared.web.ApiProblemException;
