@@ -1,5 +1,8 @@
 package com.example.accounting.ledger.formula;
 
+import com.example.accounting.shared.json.ApplicationJsonConfiguration;
+import org.springframework.beans.factory.annotation.Qualifier;
+import org.springframework.beans.factory.annotation.Autowired;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.DeserializationFeature;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -12,14 +15,15 @@ public class FormulaParser {
 
     private final ObjectMapper objectMapper;
 
-    public FormulaParser(ObjectMapper objectMapper) {
-        this.objectMapper = objectMapper;
+    @Autowired
+    public FormulaParser(@Qualifier(ApplicationJsonConfiguration.MAPPER_BEAN) ObjectMapper objectMapper) {
+        this.objectMapper = objectMapper.copy()
+                .configure(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES, false);
     }
 
     /** Convenience constructor for focused unit tests. */
     public FormulaParser() {
-        this(new ObjectMapper().findAndRegisterModules()
-                .configure(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES, false));
+        this(ApplicationJsonConfiguration.newMapper());
     }
 
     public ReportFormulaDefinition parse(String json) {

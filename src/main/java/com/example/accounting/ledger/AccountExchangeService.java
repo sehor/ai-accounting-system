@@ -1,5 +1,7 @@
 package com.example.accounting.ledger;
 
+import com.example.accounting.shared.json.ApplicationJsonConfiguration;
+import org.springframework.beans.factory.annotation.Qualifier;
 import com.example.accounting.ledger.internal.port.AccountManagementRepository;
 import com.example.accounting.ledger.internal.port.AccountImportRepository;
 import com.example.accounting.shared.web.ApiProblemException;
@@ -86,13 +88,14 @@ public class AccountExchangeService {
     private final AccountAiMapper aiMapper;
     private final AccountingStandardCatalog standards;
     private final LedgerBackupService backups;
-    private final ObjectMapper objectMapper = new ObjectMapper().findAndRegisterModules();
+    private final ObjectMapper objectMapper;
 
     @Autowired
     public AccountExchangeService(
             LedgerService ledgers, LedgerAccessService access,
             AccountManagementRepository accounts, AccountImportRepository imports, AccountAiMapper aiMapper,
-            AccountingStandardCatalog standards, LedgerBackupService backups) {
+            AccountingStandardCatalog standards, LedgerBackupService backups,
+            @Qualifier(ApplicationJsonConfiguration.MAPPER_BEAN) ObjectMapper objectMapper) {
         this.ledgers = ledgers;
         this.access = access;
         this.accounts = accounts;
@@ -100,6 +103,15 @@ public class AccountExchangeService {
         this.aiMapper = aiMapper;
         this.standards = standards;
         this.backups = backups;
+        this.objectMapper = objectMapper;
+    }
+
+    public AccountExchangeService(
+            LedgerService ledgers, LedgerAccessService access,
+            AccountManagementRepository accounts, AccountImportRepository imports, AccountAiMapper aiMapper,
+            AccountingStandardCatalog standards, LedgerBackupService backups) {
+        this(ledgers, access, accounts, imports, aiMapper, standards, backups,
+                ApplicationJsonConfiguration.newMapper());
     }
 
     public AccountExchangeService(

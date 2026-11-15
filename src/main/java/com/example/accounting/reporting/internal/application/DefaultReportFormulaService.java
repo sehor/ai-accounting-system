@@ -1,5 +1,7 @@
 package com.example.accounting.reporting.internal.application;
 
+import com.example.accounting.shared.json.ApplicationJsonConfiguration;
+import org.springframework.beans.factory.annotation.Qualifier;
 import com.example.accounting.ledger.LedgerAccessService;
 import com.example.accounting.ledger.LedgerRole;
 import com.example.accounting.ledger.formula.FormulaParser;
@@ -65,12 +67,13 @@ public class DefaultReportFormulaService implements ReportFormulaService {
     private final ReportFormulaValidator validator;
     private final ReportFormulaEvaluator evaluator;
     private final FormulaAccountResolver accountResolver;
-    private final ObjectMapper objectMapper = new ObjectMapper().findAndRegisterModules();
+    private final ObjectMapper objectMapper;
 
     public DefaultReportFormulaService(LedgerAccessService ledgerAccess, LedgerReportFormulaLifecycle formulas,
                                        ReportingRepository reports, FormulaParser parser,
                                        ReportFormulaValidator validator, ReportFormulaEvaluator evaluator,
-                                       FormulaAccountResolver accountResolver) {
+                                       FormulaAccountResolver accountResolver,
+                                       @Qualifier(ApplicationJsonConfiguration.MAPPER_BEAN) ObjectMapper objectMapper) {
         this.ledgerAccess = ledgerAccess;
         this.formulas = formulas;
         this.reports = reports;
@@ -78,6 +81,7 @@ public class DefaultReportFormulaService implements ReportFormulaService {
         this.validator = validator;
         this.evaluator = evaluator;
         this.accountResolver = accountResolver;
+        this.objectMapper = objectMapper;
     }
 
     @Override
