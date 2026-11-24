@@ -216,8 +216,8 @@ class FixedAssetZeroSettlementDisposalIntegrationTest {
     }
 
     @Test
-    void v75MigrationBackfillsReconstructibleLegacyDisposalsAndLeavesUnknownNull() throws Exception {
-        String schema = "v75_upgrade_" + UUID.randomUUID().toString().replace("-", "").substring(0, 12);
+    void v75ToV76MigrationBackfillsLegacyZeroDefaultedDisposalsAndPreservesPostV75ZeroSettlement() throws Exception {
+        String schema = "v76_upgrade_" + UUID.randomUUID().toString().replace("-", "").substring(0, 12);
         try (Connection conn = dataSource.getConnection();
              Statement stmt = conn.createStatement()) {
             stmt.execute("create schema " + schema);
@@ -248,6 +248,8 @@ class FixedAssetZeroSettlementDisposalIntegrationTest {
             UUID cancelledPositiveDisposalId = UUID.randomUUID();
             UUID cancelledUnknownDisposalId = UUID.randomUUID();
             UUID activeUnknownDisposalId = UUID.randomUUID();
+            UUID postV75ActiveZeroSettlementId = UUID.randomUUID();
+            UUID postV75CancelledZeroSettlementId = UUID.randomUUID();
 
             try (Connection conn = dataSource.getConnection()) {
                 conn.setAutoCommit(false);
@@ -345,7 +347,7 @@ class FixedAssetZeroSettlementDisposalIntegrationTest {
                         """, cancelledPositiveDisposalId, ledgerId, asset3, periodId, userId,
                         cancelledTransfer3, cancelledSettle3, userId);
 
-                // 4. Legacy cancelled disposal without audit snapshot -> stays NULL ("unknown")
+                // 4. Legacy cancelled disposal without audit snapshot -> stays NULL ("unknown") after V76
                 UUID asset4 = insertLegacyAsset(conn, ledgerId, categoryId, "FA-LEG-CAN-UNK", "ACTIVE",
                         null, acc1601, acc1602, acc5602, acc1606, acc5301, acc5711, userId);
                 exec(conn, """
@@ -358,7 +360,7 @@ class FixedAssetZeroSettlementDisposalIntegrationTest {
                         """, cancelledUnknownDisposalId, ledgerId, asset4, periodId, userId,
                         UUID.randomUUID(), UUID.randomUUID(), userId);
 
-                // 5. Legacy active disposal whose transfer voucher has non-standard lines -> stays NULL ("unknown")
+                // 5. Legacy active disposal whose transfer voucher has non-standard lines -> stays NULL ("unknown") after V76
                 UUID asset5 = insertLegacyAsset(conn, ledgerId, categoryId, "FA-LEG-ACT-UNK", "DISPOSED",
                         LocalDate.of(2026, 1, 24), acc1601, acc1602, acc5602, acc1606, acc5301, acc5711, userId);
                 UUID transfer5 = insertLegacyVoucher(conn, ledgerId, periodId, "FA-CLEAR-5", "FIXED_ASSET_DISPOSAL", asset5, userId);
@@ -377,7 +379,7 @@ class FixedAssetZeroSettlementDisposalIntegrationTest {
                 conn.commit();
             }
 
-            // Upgrade schema from V74 -> V75
+            // Stage 1: Upgrade V74 -> old V75 (which defaults all pre-V75 rows to 0.00).
             Flyway.configure()
                     .dataSource(dataSource)
                     .schemas(schema)
@@ -387,12 +389,64 @@ class FixedAssetZeroSettlementDisposalIntegrationTest {
                     .load()
                     .migrate();
 
+            // Verify old V75 defaulted legacy rows to 0 and also insert post-V75 zero-settlement rows before V76 runs.
+            try (Connection conn = dataSource.getConnection()) {
+                conn.setAutoCommit(false);
+                try (Statement stmt = conn.createStatement()) {
+                    stmt.execute("set local search_path to " + schema);
+                }
+                assertThat(queryCarryingAmount(conn, schema, activePositiveDisposalId)).isEqualByComparingTo("0.00");
+                assertThat(queryCarryingAmount(conn, schema, cancelledPositiveDisposalId)).isEqualByComparingTo("0.00");
+                assertThat(queryCarryingAmount(conn, schema, cancelledUnknownDisposalId)).isEqualByComparingTo("0.00");
+                assertThat(queryCarryingAmount(conn, schema, activeUnknownDisposalId)).isEqualByComparingTo("0.00");
+
+                // 6. Post-V75 active zero-settlement disposal (no settlement voucher, carrying = 0.00)
+                UUID asset6 = insertLegacyAsset(conn, ledgerId, categoryId, "FA-POST75-ACT", "DISPOSED",
+                        LocalDate.of(2026, 1, 25), acc1601, acc1602, acc5602, acc1606, acc5301, acc5711, userId);
+                UUID transfer6 = insertLegacyVoucher(conn, ledgerId, periodId, "FA-CLEAR-6", "FIXED_ASSET_DISPOSAL", asset6, userId);
+                insertLegacyVoucherLine(conn, ledgerId, transfer6, 1, acc1602, "DEBIT", new BigDecimal("3600.00"), "结转累计折旧");
+                insertLegacyVoucherLine(conn, ledgerId, transfer6, 2, acc1601, "CREDIT", new BigDecimal("3600.00"), "结转固定资产原值");
+                exec(conn, """
+                        insert into fixed_asset_disposal (id, ledger_id, asset_id, period_id, disposal_date, reason,
+                            carrying_amount, proceeds, output_tax, clearing_cost, clearing_input_tax,
+                            transfer_voucher_id, settlement_voucher_id, status, created_by)
+                        values (?, ?, ?, ?, date '2026-01-25', 'V75后零结算生效', 0, 0, 0, 0, 0, ?, null, 'ACTIVE', ?)
+                        """, postV75ActiveZeroSettlementId, ledgerId, asset6, periodId, transfer6, userId);
+
+                // 7. Post-V75 cancelled zero-settlement disposal (no settlement voucher, even without audit row)
+                UUID asset7 = insertLegacyAsset(conn, ledgerId, categoryId, "FA-POST75-CAN", "ACTIVE",
+                        null, acc1601, acc1602, acc5602, acc1606, acc5301, acc5711, userId);
+                exec(conn, """
+                        insert into fixed_asset_disposal (id, ledger_id, asset_id, period_id, disposal_date, reason,
+                            carrying_amount, proceeds, output_tax, clearing_cost, clearing_input_tax,
+                            status, cancelled_at, cancelled_by, cancellation_reason,
+                            cancelled_transfer_voucher_id, cancelled_settlement_voucher_id, created_by)
+                        values (?, ?, ?, ?, date '2026-01-26', 'V75后零结算已撤销', 0, 0, 0, 0, 0,
+                            'CANCELLED', now(), ?, '撤销零结算', ?, null, ?)
+                        """, postV75CancelledZeroSettlementId, ledgerId, asset7, periodId, userId,
+                        UUID.randomUUID(), userId);
+
+                conn.commit();
+            }
+
+            // Stage 2: Upgrade V75 -> V76 forward migration.
+            Flyway.configure()
+                    .dataSource(dataSource)
+                    .schemas(schema)
+                    .defaultSchema(schema)
+                    .locations("classpath:db/migration")
+                    .target("76")
+                    .load()
+                    .migrate();
+
             try (Connection conn = dataSource.getConnection()) {
                 assertThat(queryCarryingAmount(conn, schema, activePositiveDisposalId)).isEqualByComparingTo("1600.00");
                 assertThat(queryCarryingAmount(conn, schema, activeZeroDisposalId)).isEqualByComparingTo("0.00");
                 assertThat(queryCarryingAmount(conn, schema, cancelledPositiveDisposalId)).isEqualByComparingTo("1200.00");
                 assertThat(queryCarryingAmount(conn, schema, cancelledUnknownDisposalId)).isNull();
                 assertThat(queryCarryingAmount(conn, schema, activeUnknownDisposalId)).isNull();
+                assertThat(queryCarryingAmount(conn, schema, postV75ActiveZeroSettlementId)).isEqualByComparingTo("0.00");
+                assertThat(queryCarryingAmount(conn, schema, postV75CancelledZeroSettlementId)).isEqualByComparingTo("0.00");
 
                 // Unknown carrying_amount records MUST retain a settlement voucher.
                 assertThatThrownBy(() -> exec(conn,
