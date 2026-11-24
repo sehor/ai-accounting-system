@@ -366,15 +366,15 @@ public class JdbcFixedAssetRepository implements FixedAssetRepository {
     public void insertDisposal(DisposalRecord disposal, UUID actorId) {
         jdbc.update("""
                 insert into fixed_asset_disposal (id, ledger_id, asset_id, period_id, disposal_date, reason,
-                    proceeds, output_tax, clearing_cost, clearing_input_tax, receipt_account_id, payment_account_id,
-                    output_tax_account_id, input_tax_account_id, depreciation_voucher_id, transfer_voucher_id,
-                    settlement_voucher_id, created_by)
-                values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    carrying_amount, proceeds, output_tax, clearing_cost, clearing_input_tax,
+                    receipt_account_id, payment_account_id, output_tax_account_id, input_tax_account_id,
+                    depreciation_voucher_id, transfer_voucher_id, settlement_voucher_id, created_by)
+                values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """, disposal.id(), disposal.ledgerId(), disposal.assetId(), disposal.periodId(), disposal.disposalDate(),
-                disposal.reason(), disposal.proceeds(), disposal.outputTax(), disposal.clearingCost(),
-                disposal.clearingInputTax(), disposal.receiptAccountId(), disposal.paymentAccountId(),
-                disposal.outputTaxAccountId(), disposal.inputTaxAccountId(), disposal.depreciationVoucherId(),
-                disposal.transferVoucherId(), disposal.settlementVoucherId(), actorId);
+                disposal.reason(), disposal.carryingAmount(), disposal.proceeds(), disposal.outputTax(),
+                disposal.clearingCost(), disposal.clearingInputTax(), disposal.receiptAccountId(),
+                disposal.paymentAccountId(), disposal.outputTaxAccountId(), disposal.inputTaxAccountId(),
+                disposal.depreciationVoucherId(), disposal.transferVoucherId(), disposal.settlementVoucherId(), actorId);
     }
 
     @Override
@@ -386,8 +386,9 @@ public class JdbcFixedAssetRepository implements FixedAssetRepository {
     @Override
     public Optional<ActiveDisposalRecord> activeDisposal(UUID ledgerId, UUID assetId) {
         return Optional.ofNullable(jdbc.query("""
-                select id, ledger_id, asset_id, period_id, disposal_date, depreciation_voucher_id,
-                    transfer_voucher_id, settlement_voucher_id
+                select id, ledger_id, asset_id, period_id, disposal_date, carrying_amount, proceeds, output_tax,
+                    clearing_cost, clearing_input_tax, depreciation_voucher_id, transfer_voucher_id,
+                    settlement_voucher_id
                 from fixed_asset_disposal
                 where ledger_id = ? and asset_id = ? and status = 'ACTIVE'
                 for update
@@ -395,6 +396,9 @@ public class JdbcFixedAssetRepository implements FixedAssetRepository {
                 rs.getObject("id", UUID.class), rs.getObject("ledger_id", UUID.class),
                 rs.getObject("asset_id", UUID.class), rs.getObject("period_id", UUID.class),
                 rs.getObject("disposal_date", LocalDate.class),
+                rs.getBigDecimal("carrying_amount"), rs.getBigDecimal("proceeds"),
+                rs.getBigDecimal("output_tax"), rs.getBigDecimal("clearing_cost"),
+                rs.getBigDecimal("clearing_input_tax"),
                 rs.getObject("depreciation_voucher_id", UUID.class),
                 rs.getObject("transfer_voucher_id", UUID.class),
                 rs.getObject("settlement_voucher_id", UUID.class)) : null, ledgerId, assetId));

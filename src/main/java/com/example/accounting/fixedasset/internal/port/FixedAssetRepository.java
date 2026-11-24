@@ -124,7 +124,15 @@ public interface FixedAssetRepository {
     }
 
     record ActiveDisposalRecord(UUID id, UUID ledgerId, UUID assetId, UUID periodId,
-                                LocalDate disposalDate, UUID depreciationVoucherId,
+                                LocalDate disposalDate, BigDecimal carryingAmount,
+                                BigDecimal proceeds, BigDecimal outputTax, BigDecimal clearingCost,
+                                BigDecimal clearingInputTax, UUID depreciationVoucherId,
                                 UUID transferVoucherId, UUID settlementVoucherId) {
+
+        public boolean zeroSettlement() {
+            return carryingAmount != null && carryingAmount.signum() == 0
+                    && proceeds.signum() == 0 && outputTax.signum() == 0
+                    && clearingCost.signum() == 0 && clearingInputTax.signum() == 0;
+        }
     }
 }

@@ -1,6 +1,6 @@
 import { DownloadOutlined, PlusOutlined, UploadOutlined } from '@ant-design/icons'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Alert, App as AntApp, Button, Card, Checkbox, Empty, Input, Modal, Pagination, Space, Table, Typography, Upload } from 'antd'
+import { Alert, App as AntApp, Button, Card, Checkbox, Empty, Input, Modal, Pagination, Space, Table, Tag, Typography, Upload } from 'antd'
 import { useMemo, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { ApiError, apiData, apiHeaders, apiResponse, createIdempotencyKey, openApiClient } from '../api/client'
@@ -9,6 +9,7 @@ import { useAuth } from '../auth/AuthProvider'
 import { PeriodRangeSelector, usePeriodRangeFilter } from '../components/PeriodSelector'
 import { useWorkspaceSearchParams } from '../components/workspaceSearch'
 import { useWorkspaceTabs } from '../components/workspaceTabs'
+import { isSourceVoucher, isVoucherDeletable, voucherSourceLabel } from '../features/vouchers/source'
 import { VoucherRenumberModal } from './VoucherRenumberModal'
 
 type Account = components['schemas']['Account']
@@ -100,10 +101,10 @@ export function VoucherListPage() {
     }))
   }), [vouchers])
   const selected = vouchers.filter((voucher) => selectedKeys.includes(voucher.id))
-  const reviewable = selected.filter((voucher) => voucher.status === 'SUBMITTED')
-  const postable = selected.filter((voucher) => voucher.status === 'APPROVED'
-    || (voucher.status === 'VALIDATED' && !voucher.approvalRequired))
-  const deletable = selected.filter((voucher) => periods.data?.some((period) => period.id === voucher.periodId && period.status === 'OPEN'))
+  const reviewable = selected.filter((voucher) => !isSourceVoucher(voucher) && voucher.status === 'SUBMITTED')
+  const postable = selected.filter((voucher) => !isSourceVoucher(voucher) && (voucher.status === 'APPROVED'
+    || (voucher.status === 'VALIDATED' && !voucher.approvalRequired)))
+  const deletable = selected.filter((voucher) => isVoucherDeletable(voucher, periods.data))
 
   const batch = useMutation({
     mutationFn: async ({ action, selectedVouchers, comment }: {
@@ -288,17 +289,28 @@ export function VoucherListPage() {
             render: (_, row) => row.lineIndex === 0 ? <Checkbox aria-label={`选择凭证 ${row.voucher.voucherType}-${row.voucher.voucherNumber}`}
               checked={selectedKeys.includes(row.voucher.id)} onChange={(event) => toggleVoucher(row.voucher.id, event.target.checked)} /> : null },
           { title: '日期', width: 110, onCell: mergedTopCell, render: (_, row) => row.lineIndex === 0 ? row.voucher.voucherDate : null },
-          { title: '凭证字号', width: 110, onCell: mergedTopCell, render: (_, row) => row.lineIndex === 0
-            ? <Link to={`/ledgers/${ledgerId}/vouchers/${row.voucher.id}`}>{row.voucher.voucherType}-{row.voucher.voucherNumber}</Link>
+          { title: '凭证字号', width: 150, onCell: mergedTopCell, render: (_, row) => row.lineIndex === 0
+            ? <Space direction="vertical" size={2}>
+                <Link to={`/ledgers/${ledgerId}/vouchers/${row.voucher.id}`}>{row.voucher.voucherType}-{row.voucher.voucherNumber}</Link>
+                {isSourceVoucher(row.voucher) && <Tag color="blue">{voucherSourceLabel(row.voucher.sourceType)}</Tag>}
+              </Space>
             : null },
           { title: '摘要', width: 260, render: (_, row) => row.line?.summary || row.voucher.summary || '—' },
           { title: '科目', width: 360, render: (_, row) => accountLabel(row.line?.accountId) },
           { title: '借方金额', width: 140, align: 'right', render: (_, row) => row.line?.side === 'DEBIT' ? amount(row.line.baseAmount) : '' },
           { title: '贷方金额', width: 140, align: 'right', render: (_, row) => row.line?.side === 'CREDIT' ? amount(row.line.baseAmount) : '' },
-          { title: '操作', width: 100, fixed: 'right', onCell: mergedCell, render: (_, row) => row.lineIndex === 0
-            ? <Button type="link" danger loading={removeVoucher.isPending && removeVoucher.variables?.id === row.voucher.id}
-                onClick={() => confirmRemove(row.voucher)}>删除</Button>
-            : null },
+          { title: '操作', width: 120, fixed: 'right', onCell: mergedCell, render: (_, row) => {
+            if (row.lineIndex !== 0) return null
+            if (isSourceVoucher(row.voucher)) {
+              const reason = `来源凭证（${voucherSourceLabel(row.voucher.sourceType)}）由来源业务托管，不可直接删除`
+              return <Typography.Text type="secondary" title={reason}>来源托管，只读</Typography.Text>
+            }
+            const canDelete = isVoucherDeletable(row.voucher, periods.data)
+            return <Button type="link" danger disabled={!canDelete}
+              title={!canDelete ? '已结账期间凭证不可删除' : undefined}
+              loading={removeVoucher.isPending && removeVoucher.variables?.id === row.voucher.id}
+              onClick={() => confirmRemove(row.voucher)}>删除</Button>
+          } },
         ]}
       />
       {total > limit && <div className="financial-pagination">
@@ -324,7 +336,7 @@ export function VoucherListPage() {
         此操作将永久删除 {deletable.length} 张凭证，且不可撤销。
       </Typography.Paragraph>
       <Typography.Paragraph>
-        仅所属会计期间为 OPEN 的凭证可以删除；已结账或其他非 OPEN 期间的凭证不会被删除。
+        仅所属会计期间为 OPEN 的凭证可以删除；来源凭证及已结账或其他非 OPEN 期间的凭证不会被删除。
       </Typography.Paragraph>
     </Modal>
     {renumberOpen && <VoucherRenumberModal ledgerId={ledgerId} periods={periods.data || []}

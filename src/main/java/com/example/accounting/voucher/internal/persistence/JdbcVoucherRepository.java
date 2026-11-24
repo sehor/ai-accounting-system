@@ -400,8 +400,20 @@ public class JdbcVoucherRepository implements VoucherRepository {
     }
 
     @Override
-    public boolean controlsComplete(UUID ledgerId, UUID voucherId) {
-        return Boolean.TRUE.equals(jdbcTemplate.queryForObject("""
+    public boolean controlsComplete(UUID ledgerId, UUID voucherId, Set<String> preservedHistoricalBindings) {
+        List<Object> args = new ArrayList<>();
+        args.add(ledgerId);
+        args.add(voucherId);
+        String historicalClause = "";
+        if (preservedHistoricalBindings != null && !preservedHistoricalBindings.isEmpty()) {
+            String placeholders = String.join(",",
+                    java.util.Collections.nCopies(preservedHistoricalBindings.size(), "?"));
+            historicalClause = " or (line.line_no::text || ':' || line.account_id::text || ':'"
+                    + " || actual.dimension_type_id::text || ':' || actual.dimension_value_id::text) in ("
+                    + placeholders + ")";
+            args.addAll(preservedHistoricalBindings);
+        }
+        String sql = """
                 select not exists (
                     select 1
                     from voucher_line line
@@ -422,6 +434,7 @@ public class JdbcVoucherRepository implements VoucherRepository {
                                   and item.id = line.cash_flow_item_id and item.status = 'ACTIVE'))))
                         or (account.quantity_enabled and (
                             line.quantity is null or line.unit_price is null
+                            or line.quantity <= 0 or line.unit_price <= 0
                             or round(line.quantity * line.unit_price, 4) <> line.original_amount))
                         or (not account.quantity_enabled
                             and (line.quantity is not null or line.unit_price is not null))
@@ -444,12 +457,17 @@ public class JdbcVoucherRepository implements VoucherRepository {
                                       and allowed.dimension_type_id = actual.dimension_type_id)
                                 or not exists (
                                     select 1 from dimension_value value
+                                    join dimension_type type
+                                      on type.ledger_id = value.ledger_id
+                                     and type.id = value.dimension_type_id
                                     where value.ledger_id = line.ledger_id
                                       and value.dimension_type_id = actual.dimension_type_id
                                       and value.id = actual.dimension_value_id
-                                      and value.status = 'ACTIVE')))
+                                      and ((type.status = 'ACTIVE' and value.status = 'ACTIVE')""" + historicalClause + """
+                                      ))))
                       ))
-                """, Boolean.class, ledgerId, voucherId));
+                """;
+        return Boolean.TRUE.equals(jdbcTemplate.queryForObject(sql, Boolean.class, args.toArray()));
     }
 
     @Override

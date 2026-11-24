@@ -10,6 +10,7 @@ import com.example.accounting.ledger.LedgerRequests;
 import com.example.accounting.ledger.LedgerRole;
 import com.example.accounting.ledger.LedgerService;
 import com.example.accounting.shared.web.ApiProblemException;
+import com.example.accounting.voucher.GeneratedVoucherCommandService;
 import com.example.accounting.voucher.VoucherRequests;
 import com.example.accounting.voucher.VoucherService;
 import java.math.BigDecimal;
@@ -31,6 +32,7 @@ import org.springframework.jdbc.core.JdbcTemplate;
 class PeriodClosingIntegrationTest {
     @Autowired private LedgerService ledgers;
     @Autowired private VoucherService vouchers;
+    @Autowired private GeneratedVoucherCommandService generatedVouchers;
     @Autowired private PeriodClosingService closing;
     @Autowired private FixedAssetService fixedAssets;
     @Autowired private JdbcTemplate jdbc;
@@ -584,7 +586,7 @@ class PeriodClosingIntegrationTest {
         vouchers.create(user, ledger, new VoucherRequests.Create(period, LocalDate.of(2026, 1, 11), "GENERAL", "2", "revenue",
                 List.of(line(cash, "DEBIT", "200"), line(revenue, "CREDIT", "200"))));
 
-        vouchers.createGenerated(user, ledger, new VoucherRequests.Create(period, LocalDate.of(2026, 1, 31),
+        generatedVouchers.createGenerated(user, ledger, new VoucherRequests.Create(period, LocalDate.of(2026, 1, 31),
                         "GENERAL", "3", "carry forward", List.of(
                         line(expense, "CREDIT", "100"), line(cash, "DEBIT", "100"),
                         line(revenue, "DEBIT", "200"), line(cash, "CREDIT", "200"))),

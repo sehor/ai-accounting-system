@@ -11,6 +11,7 @@ import com.example.accounting.documents.internal.port.ExtractionRepository;
 import com.example.accounting.ledger.LedgerAccessService;
 import com.example.accounting.ledger.LedgerRole;
 import com.example.accounting.shared.web.ApiProblemException;
+import com.example.accounting.voucher.GeneratedVoucherCommandService;
 import com.example.accounting.voucher.VoucherRequests;
 import com.example.accounting.voucher.VoucherResponses;
 import com.example.accounting.voucher.VoucherService;
@@ -32,26 +33,31 @@ public class DefaultDocumentDraftService implements DocumentDraftService {
     private final ExtractionRepository extractions;
     private final DocumentService documents;
     private final VoucherService vouchers;
+    private final GeneratedVoucherCommandService generatedVouchers;
     private final LedgerAccessService access;
     private final Validator validator;
     private final ObjectMapper mapper;
 
     @Autowired
     public DefaultDocumentDraftService(DocumentDraftRepository drafts, ExtractionRepository extractions,
-            DocumentService documents, VoucherService vouchers, LedgerAccessService access, Validator validator,
+            DocumentService documents, VoucherService vouchers, GeneratedVoucherCommandService generatedVouchers,
+            LedgerAccessService access, Validator validator,
             @Qualifier(ApplicationJsonConfiguration.MAPPER_BEAN) ObjectMapper applicationJson) {
         this.drafts = drafts;
         this.extractions = extractions;
         this.documents = documents;
         this.vouchers = vouchers;
+        this.generatedVouchers = generatedVouchers;
         this.access = access;
         this.validator = validator;
         this.mapper = applicationJson;
     }
 
     public DefaultDocumentDraftService(DocumentDraftRepository drafts, ExtractionRepository extractions,
-            DocumentService documents, VoucherService vouchers, LedgerAccessService access, Validator validator) {
-        this(drafts, extractions, documents, vouchers, access, validator, ApplicationJsonConfiguration.newMapper());
+            DocumentService documents, VoucherService vouchers, GeneratedVoucherCommandService generatedVouchers,
+            LedgerAccessService access, Validator validator) {
+        this(drafts, extractions, documents, vouchers, generatedVouchers, access, validator,
+                ApplicationJsonConfiguration.newMapper());
     }
 
     @Override
@@ -136,7 +142,7 @@ public class DefaultDocumentDraftService implements DocumentDraftService {
         if (!validator.validate(request).isEmpty()) {
             throw problem(422, "DOCUMENT_DRAFT_INCOMPLETE", "请补全有效的分录金额、币种、汇率及辅助信息");
         }
-        var voucher = vouchers.createGenerated(actorId, ledgerId, request,
+        var voucher = generatedVouchers.createGenerated(actorId, ledgerId, request,
                 "document-draft:" + draft.id(), "DOCUMENT", documentId);
         drafts.confirm(actorId, ledgerId, documentId, voucher.id());
         return voucher;

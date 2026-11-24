@@ -10,17 +10,10 @@ public interface VoucherService {
     VoucherResponses.Voucher create(UUID actorId, UUID ledgerId, VoucherRequests.Create request,
                                     String idempotencyKey);
 
-    VoucherResponses.Voucher createGenerated(UUID actorId, UUID ledgerId, VoucherRequests.Create request,
-                                             String idempotencyKey, String sourceType, UUID sourceId);
-
     VoucherResponses.Voucher createAgentDraft(UUID actorId, UUID ledgerId, VoucherRequests.Create request,
                                               String idempotencyKey);
 
     VoucherResponses.Voucher update(UUID actorId, UUID ledgerId, UUID voucherId, VoucherRequests.Update request);
-
-    VoucherResponses.Voucher replaceGenerated(UUID actorId, UUID ledgerId, UUID voucherId,
-                                              VoucherRequests.Update request, String sourceType,
-                                              UUID expectedSourceId, UUID nextSourceId);
 
     List<VoucherResponses.Voucher> list(UUID actorId, UUID ledgerId);
 

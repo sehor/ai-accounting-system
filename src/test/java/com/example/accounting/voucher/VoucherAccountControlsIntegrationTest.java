@@ -27,6 +27,9 @@ class VoucherAccountControlsIntegrationTest {
     private VoucherService vouchers;
 
     @Autowired
+    private GeneratedVoucherCommandService generatedVouchers;
+
+    @Autowired
     private JdbcTemplate jdbc;
 
     @Test
@@ -252,6 +255,196 @@ class VoucherAccountControlsIntegrationTest {
                         line(capital.id(), "CREDIT", "10")))))
                 .isInstanceOfSatisfying(ApiProblemException.class,
                         exception -> assertThat(exception.code()).isEqualTo("INVALID_CASH_FLOW_ITEM"));
+    }
+
+    @Test
+    void rollsBackPostedVoucherUpdatesWhenControlsOrCashFlowFail() {
+        UUID owner = UUID.randomUUID();
+        UUID ledgerId = ledgers.create(user(owner), new LedgerRequests.Create(
+                "posted-update-controls-rollback", "SME", "2011-17", "CNY",
+                LocalDate.of(2026, 1, 1), false)).id();
+        jdbc.update("update ledger set enable_cash_flow_check = true where id = ?", ledgerId);
+        LedgerResponses.DimensionType customer = ledgers.listDimensionTypes(owner, ledgerId).stream()
+                .filter(type -> type.code().equals("CUSTOMER")).findFirst().orElseThrow();
+        LedgerResponses.DimensionValue customerValue = ledgers.createDimensionValue(
+                owner, ledgerId, customer.id(),
+                new LedgerRequests.DimensionValueCreate("C100", "有效客户"));
+        UUID salesItem = itemId(ledgerId, "SME_CF_01_SALES_RECEIPTS");
+        LedgerResponses.Account controlled = ledgers.createAccount(owner, ledgerId,
+                new LedgerRequests.AccountCreate(
+                        "1415", "受控数量维度科目", "ASSET.ACCOUNTS_RECEIVABLE", "CURRENT_ASSET", "DEBIT", null,
+                        false, null, true, "件",
+                        List.of(new LedgerRequests.DimensionRequirement(customer.id(), true))));
+        LedgerResponses.Account cash = ledgers.listAccounts(owner, ledgerId).stream()
+                .filter(account -> account.code().equals("1001")).findFirst().orElseThrow();
+        UUID periodId = ledgers.listPeriods(owner, ledgerId).getFirst().id();
+        VoucherRequests.Line validControlled = new VoucherRequests.Line(
+                controlled.id(), "DEBIT", "CNY", new BigDecimal("40"), BigDecimal.ONE,
+                "受控行", null, new BigDecimal("4"), new BigDecimal("10"),
+                List.of(new VoucherRequests.Dimension(customer.id(), customerValue.id())));
+        VoucherRequests.Line validCash = cashLine(cash.id(), "CREDIT", "40", salesItem);
+        VoucherResponses.Voucher posted = vouchers.create(owner, ledgerId, new VoucherRequests.Create(
+                periodId, LocalDate.of(2026, 1, 10), "记", "1", "原始记账",
+                List.of(validControlled, validCash)));
+        long revisionsBefore = auditCount(ledgerId, posted.id());
+        long eventsBefore = projectionEventCount(ledgerId, posted.id());
+
+        // 1. 删除必填维度 → 422 且整体回滚
+        VoucherRequests.Line missingDimension = new VoucherRequests.Line(
+                controlled.id(), "DEBIT", "CNY", new BigDecimal("40"), BigDecimal.ONE,
+                "删维度", null, new BigDecimal("4"), new BigDecimal("10"), List.of());
+        assertThatThrownBy(() -> vouchers.update(owner, ledgerId, posted.id(),
+                new VoucherRequests.Update(posted.version(), periodId, posted.voucherDate(),
+                        posted.voucherType(), posted.voucherNumber(), "删维度",
+                        List.of(missingDimension, validCash))))
+                .isInstanceOfSatisfying(ApiProblemException.class,
+                        exception -> assertThat(exception.code()).isEqualTo("VOUCHER_CONTROL_INCOMPLETE"));
+        assertPostedUnchanged(owner, ledgerId, posted, revisionsBefore, eventsBefore);
+
+        // 2. 清空必填数量和单价 → 422 且整体回滚
+        VoucherRequests.Line missingQuantity = new VoucherRequests.Line(
+                controlled.id(), "DEBIT", "CNY", new BigDecimal("40"), BigDecimal.ONE,
+                "清数量", null, null, null,
+                List.of(new VoucherRequests.Dimension(customer.id(), customerValue.id())));
+        assertThatThrownBy(() -> vouchers.update(owner, ledgerId, posted.id(),
+                new VoucherRequests.Update(posted.version(), periodId, posted.voucherDate(),
+                        posted.voucherType(), posted.voucherNumber(), "清数量",
+                        List.of(missingQuantity, validCash))))
+                .isInstanceOfSatisfying(ApiProblemException.class,
+                        exception -> assertThat(exception.code()).isEqualTo("VOUCHER_CONTROL_INCOMPLETE"));
+        assertPostedUnchanged(owner, ledgerId, posted, revisionsBefore, eventsBefore);
+
+        // 3. 清空现金流分类 → 422 且整体回滚
+        assertThatThrownBy(() -> vouchers.update(owner, ledgerId, posted.id(),
+                new VoucherRequests.Update(posted.version(), periodId, posted.voucherDate(),
+                        posted.voucherType(), posted.voucherNumber(), "缺现金流",
+                        List.of(validControlled, cashLine(cash.id(), "CREDIT", "40", null)))))
+                .isInstanceOfSatisfying(ApiProblemException.class,
+                        exception -> assertThat(exception.code()).isEqualTo("CASH_FLOW_CLASSIFICATION_REQUIRED"));
+        assertPostedUnchanged(owner, ledgerId, posted, revisionsBefore, eventsBefore);
+    }
+
+    @Test
+    void enforcesPostedControlsOnReplaceGeneratedAndRestoreRevision() {
+        UUID owner = UUID.randomUUID();
+        UUID ledgerId = ledgers.create(user(owner), new LedgerRequests.Create(
+                "posted-replace-restore-controls", "SME", "2011-17", "CNY",
+                LocalDate.of(2026, 1, 1), false)).id();
+        LedgerResponses.DimensionType customer = ledgers.listDimensionTypes(owner, ledgerId).stream()
+                .filter(type -> type.code().equals("CUSTOMER")).findFirst().orElseThrow();
+        LedgerResponses.DimensionValue customerValue = ledgers.createDimensionValue(
+                owner, ledgerId, customer.id(),
+                new LedgerRequests.DimensionValueCreate("C200", "客户"));
+        LedgerResponses.Account controlled = ledgers.createAccount(owner, ledgerId,
+                new LedgerRequests.AccountCreate(
+                        "1416", "替换与恢复受控科目", "ASSET.ACCOUNTS_RECEIVABLE", "CURRENT_ASSET", "DEBIT", null,
+                        false, null, true, "件",
+                        List.of(new LedgerRequests.DimensionRequirement(customer.id(), true))));
+        LedgerResponses.Account capital = ledgers.listAccounts(owner, ledgerId).stream()
+                .filter(account -> account.code().equals("3001")).findFirst().orElseThrow();
+        UUID periodId = ledgers.listPeriods(owner, ledgerId).getFirst().id();
+        UUID sourceId = UUID.randomUUID();
+        VoucherRequests.Line validControlled = new VoucherRequests.Line(
+                controlled.id(), "DEBIT", "CNY", new BigDecimal("20"), BigDecimal.ONE,
+                "受控行", null, new BigDecimal("2"), new BigDecimal("10"),
+                List.of(new VoucherRequests.Dimension(customer.id(), customerValue.id())));
+        VoucherRequests.Line capitalLine = line(capital.id(), "CREDIT", "20");
+
+        VoucherResponses.Voucher generated = generatedVouchers.createGenerated(owner, ledgerId,
+                new VoucherRequests.Create(periodId, LocalDate.of(2026, 1, 10), "记", "1", "来源凭证",
+                        List.of(validControlled, capitalLine)),
+                "replace-controls-key", "FIXED_ASSET", sourceId);
+        long genRevisions = auditCount(ledgerId, generated.id());
+        long genEvents = projectionEventCount(ledgerId, generated.id());
+
+        VoucherRequests.Line missingQty = new VoucherRequests.Line(
+                controlled.id(), "DEBIT", "CNY", new BigDecimal("20"), BigDecimal.ONE,
+                "缺失数量", null, null, null,
+                List.of(new VoucherRequests.Dimension(customer.id(), customerValue.id())));
+        assertThatThrownBy(() -> generatedVouchers.replaceGenerated(owner, ledgerId, generated.id(),
+                new VoucherRequests.Update(generated.version(), periodId, generated.voucherDate(),
+                        generated.voucherType(), generated.voucherNumber(), "替换失败",
+                        List.of(missingQty, capitalLine)),
+                "FIXED_ASSET", sourceId, UUID.randomUUID()))
+                .isInstanceOfSatisfying(ApiProblemException.class,
+                        exception -> assertThat(exception.code()).isEqualTo("VOUCHER_CONTROL_INCOMPLETE"));
+        assertPostedUnchanged(owner, ledgerId, generated, genRevisions, genEvents);
+
+        // 恢复已记账修订：先以无现金流约束创建并记账，随后开启现金流校验并修改为带分类，再尝试恢复旧修订须被拒绝且回滚
+        LedgerResponses.Account cash = ledgers.listAccounts(owner, ledgerId).stream()
+                .filter(account -> account.code().equals("1001")).findFirst().orElseThrow();
+        UUID salesItem = itemId(ledgerId, "SME_CF_01_SALES_RECEIPTS");
+        VoucherResponses.Voucher manual = vouchers.create(owner, ledgerId, new VoucherRequests.Create(
+                periodId, LocalDate.of(2026, 1, 11), "记", "2", "旧修订无现金流",
+                List.of(cashLine(cash.id(), "DEBIT", "50", null), line(capital.id(), "CREDIT", "50"))));
+        int oldRevision = vouchers.listRevisions(owner, ledgerId, manual.id()).stream()
+                .filter(rev -> "POST".equals(rev.action()))
+                .mapToInt(VoucherResponses.Revision::revision).max().orElseThrow();
+        jdbc.update("update ledger set enable_cash_flow_check = true where id = ?", ledgerId);
+        VoucherResponses.Voucher classified = vouchers.update(owner, ledgerId, manual.id(),
+                new VoucherRequests.Update(manual.version(), periodId, manual.voucherDate(),
+                        manual.voucherType(), manual.voucherNumber(), "已分类",
+                        List.of(cashLine(cash.id(), "DEBIT", "50", salesItem), line(capital.id(), "CREDIT", "50"))));
+        long manualRevisions = auditCount(ledgerId, classified.id());
+        long manualEvents = projectionEventCount(ledgerId, classified.id());
+
+        assertThatThrownBy(() -> vouchers.restoreRevision(owner, ledgerId, classified.id(), oldRevision))
+                .isInstanceOfSatisfying(ApiProblemException.class,
+                        exception -> assertThat(exception.code()).isEqualTo("CASH_FLOW_CLASSIFICATION_REQUIRED"));
+        assertPostedUnchanged(owner, ledgerId, classified, manualRevisions, manualEvents);
+    }
+
+    @Test
+    void idempotentCreateRetryProducesOnlyOneVoucherAndOnePostingImpact() {
+        UUID owner = UUID.randomUUID();
+        UUID ledgerId = ledgers.create(user(owner), new LedgerRequests.Create(
+                "idempotent-single-post", "SME", "2011-17", "CNY",
+                LocalDate.of(2026, 1, 1), false)).id();
+        UUID periodId = ledgers.listPeriods(owner, ledgerId).getFirst().id();
+        LedgerResponses.Account cash = ledgers.listAccounts(owner, ledgerId).stream()
+                .filter(account -> account.code().equals("1001")).findFirst().orElseThrow();
+        LedgerResponses.Account capital = ledgers.listAccounts(owner, ledgerId).stream()
+                .filter(account -> account.code().equals("3001")).findFirst().orElseThrow();
+        VoucherRequests.Create request = new VoucherRequests.Create(
+                periodId, LocalDate.of(2026, 1, 15), "记", null, "防重提交",
+                List.of(line(cash.id(), "DEBIT", "88"), line(capital.id(), "CREDIT", "88")));
+
+        VoucherResponses.Voucher first = vouchers.create(owner, ledgerId, request, "retry-key-1");
+        VoucherResponses.Voucher retry = vouchers.create(owner, ledgerId, request, "retry-key-1");
+
+        assertThat(retry.id()).isEqualTo(first.id());
+        assertThat(retry.version()).isEqualTo(first.version());
+        assertThat(jdbc.queryForObject(
+                "select count(*) from voucher where ledger_id = ? and deleted_at is null",
+                Long.class, ledgerId)).isEqualTo(1L);
+        assertThat(projectionEventCount(ledgerId, first.id())).isEqualTo(1L);
+        assertThat(vouchers.listRevisions(owner, ledgerId, first.id()))
+                .extracting(VoucherResponses.Revision::action)
+                .containsExactly("CREATE", "VALIDATE", "SUBMIT", "APPROVE", "POST");
+    }
+
+    private void assertPostedUnchanged(UUID owner, UUID ledgerId, VoucherResponses.Voucher expected,
+                                       long expectedRevisions, long expectedEvents) {
+        VoucherResponses.Voucher current = vouchers.find(owner, ledgerId, expected.id());
+        assertThat(current.version()).isEqualTo(expected.version());
+        assertThat(current.summary()).isEqualTo(expected.summary());
+        assertThat(current.lines()).hasSize(expected.lines().size());
+        assertThat(auditCount(ledgerId, expected.id())).isEqualTo(expectedRevisions);
+        assertThat(projectionEventCount(ledgerId, expected.id())).isEqualTo(expectedEvents);
+    }
+
+    private long auditCount(UUID ledgerId, UUID voucherId) {
+        return jdbc.queryForObject("""
+                select count(*) from audit_revision
+                where ledger_id = ? and aggregate_type = 'VOUCHER' and aggregate_id = ?
+                """, Long.class, ledgerId, voucherId);
+    }
+
+    private long projectionEventCount(UUID ledgerId, UUID voucherId) {
+        return jdbc.queryForObject("""
+                select count(*) from balance_projection_event
+                where ledger_id = ? and aggregate_id = ?
+                """, Long.class, ledgerId, voucherId);
     }
 
     private UUID itemId(UUID ledgerId, String code) {

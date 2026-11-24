@@ -5,9 +5,13 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.Mockito.*;
 
+import com.example.accounting.identity.IdentityService;
+import com.example.accounting.ledger.internal.application.CashFlowTemplateProvisioner;
+import com.example.accounting.ledger.internal.application.ReportFormulaMigrationService;
 import com.example.accounting.ledger.internal.port.AccountImportRepository;
 import com.example.accounting.ledger.internal.port.AccountManagementRepository;
 import com.example.accounting.ledger.internal.port.LedgerBackupRepository;
+import com.example.accounting.shared.balance.BalanceProjectionService;
 import com.example.accounting.shared.web.ApiProblemException;
 import java.io.ByteArrayInputStream;
 import java.nio.file.Files;
@@ -109,7 +113,15 @@ class AccountImportBackupTest {
         var repository = mock(LedgerBackupRepository.class);
         when(repository.ledgerJson(ledger)).thenReturn("{\"id\":\"" + ledger + "\",\"name\":\"Review\"}");
         when(repository.rowsJson(anyString(), eq(ledger))).thenReturn("[]");
-        return new LedgerBackupService(access, null, repository, root.toString());
+        return new LedgerBackupService(
+                access,
+                mock(IdentityService.class),
+                repository,
+                root.toString(),
+                new AccountingStandardCatalog(),
+                mock(ReportFormulaMigrationService.class),
+                mock(CashFlowTemplateProvisioner.class),
+                mock(BalanceProjectionService.class));
     }
 
     private AccountImportRepository.Header header(String mode, String status) {

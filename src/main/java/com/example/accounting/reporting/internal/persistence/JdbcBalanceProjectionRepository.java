@@ -365,6 +365,18 @@ public class JdbcBalanceProjectionRepository implements BalanceProjectionReposit
 
     @Override
     @Transactional
+    public boolean applyPendingBatch(int maxPeriods) {
+        return applyPendingBatchDetailed(maxPeriods, false).processed();
+    }
+
+    @Override
+    @Transactional
+    public boolean applyPendingBatch(int maxEvents, int maxEventLines) {
+        return applyPendingBatchDetailed(Integer.MAX_VALUE, true).processed();
+    }
+
+    @Override
+    @Transactional
     public BalanceProjectionRepository.BatchResult applyPendingBatchDetailed(int maxPeriods, boolean legacyTail) {
         UUID ledgerId = jdbc.query("""
                 select l.id

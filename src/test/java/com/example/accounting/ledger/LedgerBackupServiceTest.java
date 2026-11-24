@@ -13,6 +13,11 @@ import com.example.accounting.identity.UserType;
 import com.example.accounting.shared.web.ApiProblemException;
 import com.example.accounting.shared.balance.BalanceProjectionService;
 import com.example.accounting.reporting.ReportingService;
+import com.example.accounting.reporting.ReportFormulaRequests;
+import com.example.accounting.reporting.ReportFormulaResponses;
+import com.example.accounting.reporting.ReportFormulaService;
+import com.example.accounting.reporting.StatutoryReportResponses;
+import com.example.accounting.ledger.formula.ReportFormulaDefinition;
 import com.example.accounting.reporting.DimensionLedgerRequests;
 import com.example.accounting.reporting.BalanceRebuildService;
 import com.example.accounting.reporting.BalanceRebuildRequests;
@@ -103,6 +108,7 @@ class LedgerBackupServiceTest {
     @Autowired private BalanceRebuildRepository rebuildJobs;
     @Autowired private BalanceRebuildService rebuildService;
     @Autowired private ReportingService reports;
+    @Autowired private ReportFormulaService formulaService;
     @Autowired private PlatformTransactionManager transactions;
     @Autowired private PeriodClosingService closing;
     @Autowired private FixedAssetService fixedAssets;
@@ -221,7 +227,9 @@ class LedgerBackupServiceTest {
         assertThat(jdbc.queryForObject("select count(*) from voucher where ledger_id = ? and source_type = 'PERIOD_CLOSING' and deleted_at is null", Integer.class, ledger)).isEqualTo(1);
     }
 
+
     @Test
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
     void initializesRestoredHistoryBeforeFurtherPostingIncludingClosedPeriods() {
         var owner = user(UUID.randomUUID());
         UUID source = restoreFixture(owner);
@@ -245,6 +253,36 @@ class LedgerBackupServiceTest {
         assertProjectionAmounts(restored, "2026-10", "100101", "150", "40", "190");
         assertThat(reports.dimensionLedger(owner.id(), restored, new DimensionLedgerRequests.Query(
                 "2026-10", "2026-10", cash, "CNY", List.of(), List.of(), 1, 50)).projectionStatus()).isEqualTo("READY");
+    }
+
+    @Test
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
+    void rollsBackBothProjectionsOnAuxiliaryFailureThenExposesFailureAndAllowsRetry() {
+        var owner = user(UUID.randomUUID());
+        UUID restored = restoreLedger(owner, restoreFixture(owner));
+        jdbc.execute("""
+                create function reject_restore_dimension() returns trigger language plpgsql as $$
+                begin raise exception 'injected auxiliary failure'; end $$
+                """);
+        jdbc.execute("create trigger reject_restore_dimension before insert on dimension_period_balance "
+                + "for each row when (new.ledger_id = '" + restored + "'::uuid) execute function reject_restore_dimension()");
+        try {
+            assertThatThrownBy(() -> rebuildJobs.processNextJob()).hasMessageContaining("injected auxiliary failure");
+            assertThat(count("account_period_balance", restored)).isZero();
+            assertThat(count("dimension_period_balance", restored)).isZero();
+            rebuildJobs.failRunningJob();
+            assertThat(projectionStatus.status(restored, "2026-09").status()).isEqualTo("FAILED");
+            assertAuxiliaryUnavailable(owner, restored, ledgers.accountId(restored, "100101"));
+            assertThat(reports.trialBalance(owner.id(), restored, "2026-09").stream()
+                    .filter(line -> line.code().equals("100101")).findFirst().orElseThrow().closingDebit())
+                    .isEqualByComparingTo("150");
+        } finally {
+            jdbc.execute("drop trigger if exists reject_restore_dimension on dimension_period_balance");
+            jdbc.execute("drop function if exists reject_restore_dimension()");
+        }
+        rebuildService.request(owner.id(), restored, new BalanceRebuildRequests.Create(null, null, "retry restore initialization"));
+        drainRebuilds(restored);
+        assertProjectionAmounts(restored, "2026-09", "100101", "120", "30", "150");
     }
 
     @Test
@@ -282,38 +320,6 @@ class LedgerBackupServiceTest {
         assertProjectionAmounts(ledger, "2026-10", "1001", "0", "40", "40");
     }
 
-    @Test
-    void rollsBackBothProjectionsOnAuxiliaryFailureThenExposesFailureAndAllowsRetry() throws Exception {
-        var owner = user(UUID.randomUUID());
-        UUID restored = restoreLedger(owner, restoreFixture(owner));
-        jdbc.execute("""
-                create function reject_restore_dimension() returns trigger language plpgsql as $$
-                begin raise exception 'injected auxiliary failure'; end $$
-                """);
-        jdbc.execute("create trigger reject_restore_dimension before insert on dimension_period_balance "
-                + "for each row when (new.ledger_id = '" + restored + "'::uuid) execute function reject_restore_dimension()");
-        Connection connection = DataSourceUtils.getConnection(jdbc.getDataSource());
-        Savepoint beforeWorker = connection.setSavepoint();
-        try {
-            assertThatThrownBy(() -> rebuildJobs.processNextJob()).hasMessageContaining("injected auxiliary failure");
-            connection.rollback(beforeWorker);
-            assertThat(count("account_period_balance", restored)).isZero();
-            assertThat(count("dimension_period_balance", restored)).isZero();
-            rebuildJobs.failRunningJob();
-            assertThat(projectionStatus.status(restored, "2026-09").status()).isEqualTo("FAILED");
-            assertAuxiliaryUnavailable(owner, restored, ledgers.accountId(restored, "100101"));
-            assertThat(reports.trialBalance(owner.id(), restored, "2026-09").stream()
-                    .filter(line -> line.code().equals("100101")).findFirst().orElseThrow().closingDebit()).isEqualByComparingTo("150");
-        } finally {
-            connection.releaseSavepoint(beforeWorker);
-            jdbc.execute("drop trigger reject_restore_dimension on dimension_period_balance");
-            jdbc.execute("drop function reject_restore_dimension()");
-            DataSourceUtils.releaseConnection(connection, jdbc.getDataSource());
-        }
-        rebuildService.request(owner.id(), restored, new BalanceRebuildRequests.Create(null, null, "retry restore initialization"));
-        drainRebuilds(restored);
-        assertProjectionAmounts(restored, "2026-09", "100101", "120", "30", "150");
-    }
 
     @Test
     @Transactional(propagation = Propagation.NOT_SUPPORTED)
@@ -342,7 +348,7 @@ class LedgerBackupServiceTest {
     }
 
     private UUID restoreFixture(CurrentUserResolver.ResolvedUser owner) {
-        UUID ledger = ledgers.create(owner, createRequest("restore projection fixture")).id();
+        UUID ledger = ledgers.create(owner, createRequest("restore projection fixture " + UUID.randomUUID())).id();
         UUID cash = ledgers.createAccount(owner.id(), ledger, new LedgerRequests.AccountCreate("100101", "Cash leaf", "CURRENT_ASSET", "DEBIT")).id();
         UUID january = ledgers.periodId(ledger, "2026-01");
         ledgers.replaceOpeningBalances(owner.id(), ledger, List.of(
@@ -699,6 +705,269 @@ class LedgerBackupServiceTest {
         assertThat(jdbc.queryForObject("""
                 select count(*) from cash_flow_item where ledger_id = ? and status = 'ACTIVE'
                 """, Integer.class, restored.id())).isEqualTo(16);
+    }
+
+    @Test
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
+    void remapsVoucherAuditSnapshotsAndFormulaAccountIdsAcrossPublishedDraftAndHistory() throws Exception {
+        CurrentUserResolver.ResolvedUser owner = user(UUID.randomUUID());
+        UUID sourceId = ledgers.create(owner, createRequest("审计与公式恢复测试-" + UUID.randomUUID())).id();
+        UUID sourcePeriodId = ledgers.periodId(sourceId, "2026-01");
+        LedgerResponses.DimensionType sourceCustomer = ledgers.listDimensionTypes(owner.id(), sourceId).stream()
+                .filter(type -> "CUSTOMER".equals(type.code())).findFirst().orElseThrow();
+        LedgerResponses.DimensionValue sourceCustomerValue = ledgers.createDimensionValue(
+                owner.id(), sourceId, sourceCustomer.id(),
+                new LedgerRequests.DimensionValueCreate("B2-C01", "备份测试客户"));
+        UUID sourceCashItem = cashItem(sourceId);
+        LedgerResponses.Account customAsset = ledgers.createAccount(owner.id(), sourceId,
+                new LedgerRequests.AccountCreate(
+                        "1418", "专项资产科目", "ASSET.ACCOUNTS_RECEIVABLE", "CURRENT_ASSET", "DEBIT",
+                        null, false, null, false, null,
+                        List.of(new LedgerRequests.DimensionRequirement(sourceCustomer.id(), true))));
+        UUID sourceCashId = ledgers.accountId(sourceId, "1001");
+
+        // 1. 创建并修改凭证，产生含期间、科目、现金流和维度的历史审计快照。
+        var v1 = vouchers.create(owner.id(), sourceId, new VoucherRequests.Create(
+                sourcePeriodId, LocalDate.of(2026, 1, 10), "记", "1", "第一版摘要", List.of(
+                new VoucherRequests.Line(customAsset.id(), "DEBIT", "CNY", new BigDecimal("100"), BigDecimal.ONE,
+                        "专项借方", null, null, null,
+                        List.of(new VoucherRequests.Dimension(sourceCustomer.id(), sourceCustomerValue.id()))),
+                new VoucherRequests.Line(sourceCashId, "CREDIT", "CNY", new BigDecimal("100"), BigDecimal.ONE,
+                        "现金贷方", sourceCashItem, null, null, null))));
+        int firstPostedRevision = vouchers.listRevisions(owner.id(), sourceId, v1.id()).stream()
+                .filter(rev -> "POST".equals(rev.action()))
+                .mapToInt(com.example.accounting.voucher.VoucherResponses.Revision::revision)
+                .max().orElseThrow();
+        var v2 = vouchers.update(owner.id(), sourceId, v1.id(), new VoucherRequests.Update(
+                v1.version(), sourcePeriodId, v1.voucherDate(), v1.voucherType(), v1.voucherNumber(), "第二版摘要",
+                List.of(
+                        new VoucherRequests.Line(customAsset.id(), "DEBIT", "CNY", new BigDecimal("250"),
+                                BigDecimal.ONE, "专项借方更新", null, null, null,
+                                List.of(new VoucherRequests.Dimension(sourceCustomer.id(), sourceCustomerValue.id()))),
+                        new VoucherRequests.Line(sourceCashId, "CREDIT", "CNY", new BigDecimal("250"),
+                                BigDecimal.ONE, "现金贷方更新", sourceCashItem, null, null, null))));
+
+        // 记录一条包含已删除历史科目 UUID 的审计快照，验证恢复时保留该历史标识且不按名称/编码猜测。
+        UUID deletedAccountId = UUID.randomUUID();
+        UUID deletedVoucherId = UUID.randomUUID();
+        jdbc.update("""
+                insert into audit_revision (id, ledger_id, aggregate_type, aggregate_id, revision, action,
+                    actor_id, before_data, after_data)
+                values (?, ?, 'VOUCHER', ?, 1, 'DELETE', ?, ?::jsonb, '{}'::jsonb)
+                """, UUID.randomUUID(), sourceId, deletedVoucherId, owner.id(),
+                """
+                {"id":"%s","ledgerId":"%s","periodId":"%s","summary":"1001 库存现金","lines":[{"id":"%s","lineNo":1,"accountId":"%s","originalAmount":12.34,"dimensions":[]}]}
+                """.formatted(deletedVoucherId, sourceId, sourcePeriodId, UUID.randomUUID(), deletedAccountId));
+
+        // 2. 发布使用具体 ACCOUNT_ID 的公式 v2 与 v3，并保留使用具体 ACCOUNT_ID 的草稿。
+        ObjectMapper mapper = new ObjectMapper().findAndRegisterModules();
+        var draftV2 = formulaService.createDraft(owner.id(), sourceId, "BALANCE_SHEET");
+        int initialPublishedVersion = formulaService.workspace(owner.id(), sourceId, "BALANCE_SHEET").publishedVersion();
+        String targetLineKey = "bs-1";
+
+        var exprV2 = Map.of(
+                "type", "ACCOUNT_AMOUNT",
+                "operation", "ACCOUNT_BALANCE",
+                "side", "DEBIT",
+                "accounts", List.of(
+                        Map.of("type", ReportFormulaDefinition.REF_STANDARD_ACCOUNT_KEY, "value", "ASSET.CASH"),
+                        Map.of("type", ReportFormulaDefinition.REF_ACCOUNT_ID, "value", customAsset.id().toString())));
+        draftV2 = formulaService.updateDraft(owner.id(), sourceId, "BALANCE_SHEET",
+                new ReportFormulaRequests.DraftUpdate(draftV2.version(),
+                        List.of(new ReportFormulaRequests.LineEdit(targetLineKey, "货币及专项资产", exprV2)), null));
+        drainProjection();
+        formulaService.preview(owner.id(), sourceId, "BALANCE_SHEET",
+                new ReportFormulaRequests.PreviewRequest(draftV2.version(), "2026-01", null, null));
+        var publishedV2 = formulaService.publish(owner.id(), sourceId, "BALANCE_SHEET",
+                new ReportFormulaRequests.PublishRequest(initialPublishedVersion, draftV2.version(), true));
+
+        var draftV3 = formulaService.createDraft(owner.id(), sourceId, "BALANCE_SHEET");
+        var exprV3 = Map.of(
+                "type", "ACCOUNT_AMOUNT",
+                "operation", "ACCOUNT_BALANCE",
+                "side", "DEBIT",
+                "accounts", List.of(
+                        Map.of("type", ReportFormulaDefinition.REF_ACCOUNT_ID, "value", customAsset.id().toString())));
+        draftV3 = formulaService.updateDraft(owner.id(), sourceId, "BALANCE_SHEET",
+                new ReportFormulaRequests.DraftUpdate(draftV3.version(),
+                        List.of(new ReportFormulaRequests.LineEdit(targetLineKey, "专项汇总行", exprV3)), null));
+        formulaService.preview(owner.id(), sourceId, "BALANCE_SHEET",
+                new ReportFormulaRequests.PreviewRequest(draftV3.version(), "2026-01", null, null));
+        var publishedV3 = formulaService.publish(owner.id(), sourceId, "BALANCE_SHEET",
+                new ReportFormulaRequests.PublishRequest(publishedV2.publishedVersion(), draftV3.version(), true));
+
+        var pendingDraft = formulaService.createDraft(owner.id(), sourceId, "BALANCE_SHEET");
+        pendingDraft = formulaService.updateDraft(owner.id(), sourceId, "BALANCE_SHEET",
+                new ReportFormulaRequests.DraftUpdate(pendingDraft.version(),
+                        List.of(new ReportFormulaRequests.LineEdit(targetLineKey, "草稿专用行", exprV2)), null));
+
+        StatutoryReportResponses.Statement sourceStatement =
+                reports.statutoryStatement(owner.id(), sourceId, "balance-sheet", "2026-01");
+
+        // 3. 备份并恢复到新账套。
+        byte[] archive = backups.backup(owner.id(), sourceId);
+        LedgerResponses.Ledger restored = backups.restore(
+                owner, "恢复后的测试账套", archive.length, new ByteArrayInputStream(archive));
+        drainRebuilds(restored.id());
+
+        UUID restoredCustomAccountId = ledgers.accountId(restored.id(), "1418");
+        UUID restoredPeriodId = ledgers.periodId(restored.id(), "2026-01");
+        UUID restoredCashItem = cashItem(restored.id());
+        LedgerResponses.DimensionType restoredCustomer = ledgers.listDimensionTypes(owner.id(), restored.id()).stream()
+                .filter(type -> "CUSTOMER".equals(type.code())).findFirst().orElseThrow();
+        LedgerResponses.DimensionValue restoredCustomerValue = ledgers
+                .listDimensionValues(owner.id(), restored.id(), restoredCustomer.id()).stream()
+                .filter(value -> "B2-C01".equals(value.code())).findFirst().orElseThrow();
+
+        // 3a. 报表金额与源账套一致。
+        StatutoryReportResponses.Statement restoredStatement =
+                reports.statutoryStatement(owner.id(), restored.id(), "balance-sheet", "2026-01");
+        assertThat(restoredStatement.groups().getFirst().lines())
+                .extracting(StatutoryReportResponses.Line::key, StatutoryReportResponses.Line::primaryAmount,
+                        StatutoryReportResponses.Line::comparativeAmount)
+                .containsExactlyElementsOf(sourceStatement.groups().getFirst().lines().stream()
+                        .map(line -> org.assertj.core.groups.Tuple.tuple(
+                                line.key(), line.primaryAmount(), line.comparativeAmount()))
+                        .toList());
+
+        // 3b. 公式已发布版本、草稿与历史版本均重映射 ACCOUNT_ID，保留 STANDARD_ACCOUNT_KEY 与用户文本；草稿可编辑、历史版本可回滚。
+        ReportFormulaResponses.Workspace restoredWs = formulaService.workspace(owner.id(), restored.id(), "BALANCE_SHEET");
+        assertThat(mapper.writeValueAsString(restoredWs.publishedDefinition()))
+                .contains(restoredCustomAccountId.toString())
+                .contains("专项汇总行")
+                .doesNotContain(customAsset.id().toString());
+        assertThat(restoredWs.draft()).isNotNull();
+        assertThat(mapper.writeValueAsString(restoredWs.draft().definition()))
+                .contains(restoredCustomAccountId.toString())
+                .contains("ASSET.CASH")
+                .contains("草稿专用行")
+                .doesNotContain(customAsset.id().toString());
+        var editedDraft = formulaService.updateDraft(owner.id(), restored.id(), "BALANCE_SHEET",
+                new ReportFormulaRequests.DraftUpdate(restoredWs.draft().version(),
+                        List.of(new ReportFormulaRequests.LineEdit(targetLineKey, "恢复后编辑草稿",
+                                Map.of("type", "ACCOUNT_AMOUNT", "operation", "ACCOUNT_BALANCE", "side", "DEBIT",
+                                        "accounts", List.of(Map.of("type", ReportFormulaDefinition.REF_ACCOUNT_ID,
+                                                "value", restoredCustomAccountId.toString()))))), null));
+        assertThat(editedDraft.version()).isGreaterThan(restoredWs.draft().version());
+
+        var version2Info = formulaService.version(owner.id(), restored.id(), "BALANCE_SHEET", publishedV2.publishedVersion());
+        assertThat(mapper.writeValueAsString(version2Info.definition()))
+                .contains(restoredCustomAccountId.toString())
+                .contains("ASSET.CASH")
+                .doesNotContain(customAsset.id().toString());
+        formulaService.deleteDraft(owner.id(), restored.id(), "BALANCE_SHEET");
+        var rolledBackFormula = formulaService.rollback(owner.id(), restored.id(), "BALANCE_SHEET",
+                publishedV2.publishedVersion(), new ReportFormulaRequests.RollbackRequest(publishedV3.publishedVersion()));
+        assertThat(rolledBackFormula.publishedVersion()).isEqualTo(publishedV3.publishedVersion() + 1);
+
+        // 3c. 恢复后可回退凭证修订，且所有引用均为新账套 ID。
+        UUID restoredVoucherId = jdbc.queryForObject(
+                "select id from voucher where ledger_id = ? and deleted_at is null", UUID.class, restored.id());
+        var restoredRevisionVoucher = vouchers.restoreRevision(owner.id(), restored.id(), restoredVoucherId, firstPostedRevision);
+        assertThat(restoredRevisionVoucher.summary()).isEqualTo("第一版摘要");
+        assertThat(restoredRevisionVoucher.periodId()).isEqualTo(restoredPeriodId);
+        assertThat(restoredRevisionVoucher.lines().get(0).accountId()).isEqualTo(restoredCustomAccountId);
+        assertThat(restoredRevisionVoucher.lines().get(0).originalAmount()).isEqualByComparingTo("100");
+        assertThat(restoredRevisionVoucher.lines().get(0).dimensions()).containsExactly(
+                new com.example.accounting.voucher.VoucherResponses.Dimension(restoredCustomer.id(), restoredCustomerValue.id()));
+        assertThat(restoredRevisionVoucher.lines().get(1).cashFlowItemId()).isEqualTo(restoredCashItem);
+
+        // 3d. 已删除实体的历史标识保留用于审计查看，不猜测映射，且用户文本与历史金额不变。
+        String deletedAuditBefore = jdbc.queryForObject("""
+                select before_data::text from audit_revision
+                where ledger_id = ? and aggregate_type = 'VOUCHER' and aggregate_id = ?
+                """, String.class, restored.id(), deletedVoucherId);
+        var deletedNode = mapper.readTree(deletedAuditBefore);
+        assertThat(deletedNode.path("ledgerId").asText()).isEqualTo(restored.id().toString());
+        assertThat(deletedNode.path("periodId").asText()).isEqualTo(restoredPeriodId.toString());
+        assertThat(deletedNode.path("summary").asText()).isEqualTo("1001 库存现金");
+        assertThat(deletedNode.path("lines").get(0).path("accountId").asText()).isEqualTo(deletedAccountId.toString());
+        assertThat(deletedNode.path("lines").get(0).path("originalAmount").decimalValue()).isEqualByComparingTo("12.34");
+    }
+
+    @Test
+    void enforcesSharedEntryCountAndTotalSizeLimitsOnBackupAndRestore() throws Exception {
+        CurrentUserResolver.ResolvedUser owner = user(UUID.randomUUID());
+        UUID ledgerId = ledgers.create(owner, createRequest("附件边界测试")).id();
+        Path storage = Path.of("target/ledger-backup-test-files").toAbsolutePath().normalize();
+        Files.createDirectories(storage);
+        List<Path> createdFiles = new java.util.ArrayList<>();
+        try {
+            byte[] tiny = new byte[]{'o', 'k'};
+            String tinySha = HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(tiny));
+            Path tinyBase = storage.resolve("tiny-base-" + UUID.randomUUID() + ".bin");
+            Files.write(tinyBase, tiny);
+            createdFiles.add(tinyBase);
+
+            // 998 个小附件 + manifest.json + data.json = 1,000 个条目，应可完整导出并恢复。
+            for (int i = 0; i < 998; i++) {
+                String key = "tiny-" + i + "-" + UUID.randomUUID() + ".bin";
+                Path link = storage.resolve(key);
+                Files.createLink(link, tinyBase);
+                createdFiles.add(link);
+                jdbc.update("""
+                        insert into document (id, ledger_id, file_name, content_type, size_bytes, sha256,
+                            object_key, status, created_by)
+                        values (?, ?, ?, 'application/octet-stream', ?, ?, ?, 'UPLOADED', ?)
+                        """, UUID.randomUUID(), ledgerId, "doc-" + i + ".bin", tiny.length, tinySha, key, owner.id());
+            }
+            byte[] archive998 = backups.backup(owner.id(), ledgerId);
+            LedgerResponses.Ledger restored998 = backups.restore(
+                    owner, "998附件恢复", archive998.length, new ByteArrayInputStream(archive998));
+            assertThat(count("document", restored998.id())).isEqualTo(998);
+
+            // 第 999 个附件使总条目达到 1,001，导出前直接拒绝。
+            String extraKey = "tiny-999-" + UUID.randomUUID() + ".bin";
+            Path extraLink = storage.resolve(extraKey);
+            Files.createLink(extraLink, tinyBase);
+            createdFiles.add(extraLink);
+            jdbc.update("""
+                    insert into document (id, ledger_id, file_name, content_type, size_bytes, sha256,
+                        object_key, status, created_by)
+                    values (?, ?, 'doc-999.bin', 'application/octet-stream', ?, ?, ?, 'UPLOADED', ?)
+                    """, UUID.randomUUID(), ledgerId, tiny.length, tinySha, extraKey, owner.id());
+            assertThatThrownBy(() -> backups.backup(owner.id(), ledgerId))
+                    .isInstanceOfSatisfying(ApiProblemException.class, exception -> {
+                        assertThat(exception.status()).isEqualTo(413);
+                        assertThat(exception.code()).isEqualTo("LEDGER_BACKUP_TOO_LARGE");
+                    });
+
+            // 总大小边界：5 个 20 MiB 附件 + data.json 超过 100 MiB，读取附件累计超限时立即停止并拒绝。
+            UUID sizeLedgerId = ledgers.create(owner, createRequest("容量边界测试")).id();
+            byte[] twentyMiB = new byte[(int) LedgerBackupService.MAX_ATTACHMENT_BYTES];
+            String bigSha = HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(twentyMiB));
+            Path bigFile = storage.resolve("big-base-" + UUID.randomUUID() + ".bin");
+            Files.write(bigFile, twentyMiB);
+            createdFiles.add(bigFile);
+            for (int i = 0; i < 5; i++) {
+                String key = "big-" + i + "-" + UUID.randomUUID() + ".bin";
+                Path link = storage.resolve(key);
+                Files.createLink(link, bigFile);
+                createdFiles.add(link);
+                jdbc.update("""
+                        insert into document (id, ledger_id, file_name, content_type, size_bytes, sha256,
+                            object_key, status, created_by)
+                        values (?, ?, ?, 'application/octet-stream', ?, ?, ?, 'UPLOADED', ?)
+                        """, UUID.randomUUID(), sizeLedgerId, "big-" + i + ".bin", twentyMiB.length, bigSha, key, owner.id());
+            }
+            // 第 6 个附件指向不存在的文件；设置更晚的创建时间使其排在最后，若导出在累计超过 100 MiB 时立即停止，则会返回 413 而不是 409。
+            jdbc.update("""
+                    insert into document (id, ledger_id, file_name, content_type, size_bytes, sha256,
+                        object_key, status, created_at, created_by)
+                    values (?, ?, 'missing-after-limit.bin', 'application/octet-stream', 10, ?, 'does-not-exist.bin',
+                        'UPLOADED', now() + interval '10 seconds', ?)
+                    """, UUID.randomUUID(), sizeLedgerId, tinySha, owner.id());
+
+            assertThatThrownBy(() -> backups.backup(owner.id(), sizeLedgerId))
+                    .isInstanceOfSatisfying(ApiProblemException.class, exception -> {
+                        assertThat(exception.status()).isEqualTo(413);
+                        assertThat(exception.code()).isEqualTo("LEDGER_BACKUP_TOO_LARGE");
+                    });
+        } finally {
+            for (Path file : createdFiles) {
+                Files.deleteIfExists(file);
+            }
+        }
     }
 
     private int count(String table, UUID ledgerId) {

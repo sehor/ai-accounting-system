@@ -207,7 +207,7 @@ class Stage3VoucherTest {
                 new CurrentUserResolver.ResolvedUser(userId, "test", userId.toString()),
                 new LedgerRequests.Create("posted-update", "SME", "v1", "CNY", LocalDate.of(2026, 1, 1), false)).id();
         UUID periodId = periodId(ledgerId, "2026-01");
-        VoucherResponses.Voucher voucher = voucherService.createGenerated(userId, ledgerId, new VoucherRequests.Create(
+        VoucherResponses.Voucher voucher = generatedVoucherCommands.createGenerated(userId, ledgerId, new VoucherRequests.Create(
                 periodId, LocalDate.of(2026, 1, 15), "记", "1", "Before",
                 List.of(line(accountId(ledgerId, "1001"), "DEBIT", "100"),
                         line(accountId(ledgerId, "3001"), "CREDIT", "100"))),
@@ -397,7 +397,7 @@ class Stage3VoucherTest {
                 new LedgerRequests.Create("generated-delete", "SME", "v1", "CNY",
                         LocalDate.of(2026, 1, 1), false)).id();
         UUID sourceId = UUID.randomUUID();
-        VoucherResponses.Voucher voucher = voucherService.createGenerated(userId, ledgerId,
+        VoucherResponses.Voucher voucher = generatedVoucherCommands.createGenerated(userId, ledgerId,
                 new VoucherRequests.Create(periodId(ledgerId, "2026-01"), LocalDate.of(2026, 1, 15),
                         "记", "1", "Generated delete", List.of(
                         line(accountId(ledgerId, "1001"), "DEBIT", "1"),
@@ -423,7 +423,7 @@ class Stage3VoucherTest {
                 new LedgerRequests.Create("generated-delete-mismatch", "SME", "v1", "CNY",
                         LocalDate.of(2026, 1, 1), false)).id();
         UUID sourceId = UUID.randomUUID();
-        VoucherResponses.Voucher voucher = voucherService.createGenerated(userId, ledgerId,
+        VoucherResponses.Voucher voucher = generatedVoucherCommands.createGenerated(userId, ledgerId,
                 new VoucherRequests.Create(periodId(ledgerId, "2026-01"), LocalDate.of(2026, 1, 15),
                         "记", "1", "Generated", List.of(
                         line(accountId(ledgerId, "1001"), "DEBIT", "1"),
@@ -483,7 +483,7 @@ class Stage3VoucherTest {
                 new LedgerRequests.Create("generated-delete-reference", "SME", "v1", "CNY",
                         LocalDate.of(2026, 1, 1), false)).id();
         UUID sourceId = UUID.randomUUID();
-        VoucherResponses.Voucher voucher = voucherService.createGenerated(userId, ledgerId,
+        VoucherResponses.Voucher voucher = generatedVoucherCommands.createGenerated(userId, ledgerId,
                 new VoucherRequests.Create(periodId(ledgerId, "2026-01"), LocalDate.of(2026, 1, 15),
                         "记", "1", "Referenced", List.of(
                         line(accountId(ledgerId, "1001"), "DEBIT", "1"),
@@ -552,7 +552,7 @@ class Stage3VoucherTest {
                 new CurrentUserResolver.ResolvedUser(userId, "test", userId.toString()),
                 new LedgerRequests.Create("closed-period", "SME", "v1", "CNY", LocalDate.of(2026, 1, 1), false)).id();
         UUID periodId = periodId(ledgerId, "2026-01");
-        VoucherResponses.Voucher voucher = voucherService.createGenerated(userId, ledgerId,
+        VoucherResponses.Voucher voucher = generatedVoucherCommands.createGenerated(userId, ledgerId,
                 new VoucherRequests.Create(periodId, LocalDate.of(2026, 1, 15), "记", "1", "Locked",
                         List.of(line(accountId(ledgerId, "1001"), "DEBIT", "1"),
                                 line(accountId(ledgerId, "3001"), "CREDIT", "1"))),

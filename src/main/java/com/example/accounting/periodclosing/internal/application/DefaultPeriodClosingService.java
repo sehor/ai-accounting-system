@@ -311,12 +311,12 @@ public class DefaultPeriodClosingService implements PeriodClosingService, Period
         String number = "PC-" + record.type().name() + "-" + period.code().replace('-', '_');
         if (record.voucherId() != null) {
             VoucherResponses.Voucher current = vouchers.find(actorId, ledgerId, record.voucherId());
-            return vouchers.replaceGenerated(actorId, ledgerId, record.voucherId(),
+            return generatedVouchers.replaceGenerated(actorId, ledgerId, record.voucherId(),
                     new VoucherRequests.Update(current.version(), period.id(), period.endDate(),
                             "PERIOD_CLOSING", current.voucherNumber(), summary, lines),
                     "PERIOD_CLOSING", record.id(), record.id());
         }
-        return vouchers.createGenerated(actorId, ledgerId,
+        return generatedVouchers.createGenerated(actorId, ledgerId,
                 new VoucherRequests.Create(period.id(), period.endDate(), "PERIOD_CLOSING", number, summary, lines),
                 "period-closing:" + ledgerId + ":" + period.id() + ":" + record.type(),
                 "PERIOD_CLOSING", record.id());

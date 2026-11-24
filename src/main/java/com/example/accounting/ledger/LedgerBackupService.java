@@ -51,6 +51,8 @@ public class LedgerBackupService {
 
     static final long MAX_ARCHIVE_BYTES = 100L * 1024 * 1024;
     static final long MAX_ATTACHMENT_BYTES = 20L * 1024 * 1024;
+    static final int MAX_ARCHIVE_ENTRIES = 1_000;
+    private static final int METADATA_ENTRY_COUNT = 2;
     private static final String FORMAT = "AI-ACCOUNTING-LEDGER-BACKUP";
     private static final int FORMAT_VERSION = 7;
     private static final List<TableDef> V1_TABLES = List.of(
@@ -123,15 +125,6 @@ public class LedgerBackupService {
         this(access, identities, repository, storageRoot, standards, formulaMigration, cashFlowProvisioner, projections, ApplicationJsonConfiguration.newMapper());
     }
 
-    public LedgerBackupService(
-            LedgerAccessService access,
-            IdentityService identities,
-            LedgerBackupRepository repository,
-            String storageRoot) {
-        this(access, identities, repository, storageRoot, new AccountingStandardCatalog(),
-                null, null, null);
-    }
-
     @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     public byte[] backup(UUID actorId, UUID ledgerId) {
         if (!OWNER.contains(access.requireMembership(actorId, ledgerId))) {
@@ -172,19 +165,28 @@ public class LedgerBackupService {
             if (dataBytes.length > MAX_ATTACHMENT_BYTES) {
                 throw tooLarge("The ledger data exceeds the 20 MiB metadata limit");
             }
-
-            Map<String, byte[]> attachments = attachments(tables.withArray("document"));
-            long totalBytes = dataBytes.length;
-            for (byte[] content : attachments.values()) {
-                totalBytes += content.length;
-            }
-            if (totalBytes > MAX_ARCHIVE_BYTES) {
+            if (dataBytes.length > MAX_ARCHIVE_BYTES) {
                 throw tooLarge("The uncompressed backup exceeds 100 MiB");
             }
 
+            ArrayNode documents = tables.withArray("document");
+            if (METADATA_ENTRY_COUNT + documents.size() > MAX_ARCHIVE_ENTRIES) {
+                throw tooLarge("The backup contains more than 1,000 entries");
+            }
+
+            long[] totalBytes = {dataBytes.length};
+            Map<String, byte[]> attachments = attachments(documents, totalBytes);
+
             ObjectNode manifest = manifest(ledgerId, data.path("ledger").path("name").asText(),
-                    dataBytes, tables.withArray("document"), attachments);
-            return zip(manifest, dataBytes, attachments);
+                    dataBytes, documents, attachments);
+            byte[] manifestBytes = objectMapper.writeValueAsBytes(manifest);
+            if (manifestBytes.length > MAX_ATTACHMENT_BYTES) {
+                throw tooLarge("The backup manifest exceeds the 20 MiB metadata limit");
+            }
+            if (totalBytes[0] + manifestBytes.length > MAX_ARCHIVE_BYTES) {
+                throw tooLarge("The uncompressed backup exceeds 100 MiB");
+            }
+            return zip(manifestBytes, dataBytes, attachments);
         } catch (ApiProblemException exception) {
             throw exception;
         } catch (IOException exception) {
@@ -205,7 +207,7 @@ public class LedgerBackupService {
         return (ArrayNode) readJson(repository.rowsJson(table.name(), ledgerId));
     }
 
-    private Map<String, byte[]> attachments(ArrayNode documents) {
+    private Map<String, byte[]> attachments(ArrayNode documents, long[] archiveTotal) {
         Path root = storageRoot.toAbsolutePath().normalize();
         Map<String, byte[]> result = new LinkedHashMap<>();
         for (JsonNode document : documents) {
@@ -216,20 +218,43 @@ public class LedgerBackupService {
                 throw invalid("A document object key escapes the storage root");
             }
             try {
-                byte[] content = Files.readAllBytes(source);
-                if (content.length > MAX_ATTACHMENT_BYTES
-                        || content.length != document.path("size_bytes").asLong()
+                long fileSize = Files.size(source);
+                if (fileSize > MAX_ATTACHMENT_BYTES || archiveTotal[0] + fileSize > MAX_ARCHIVE_BYTES) {
+                    throw tooLarge("The uncompressed backup exceeds 100 MiB");
+                }
+                byte[] content = readAttachmentBounded(source, archiveTotal);
+                if (content.length != document.path("size_bytes").asLong()
                         || !sha256(content).equals(document.path("sha256").asText())) {
                     throw problem(409, "LEDGER_BACKUP_CONTENT_MISSING", "Backup content is unavailable",
                             "A document is missing or does not match its metadata");
                 }
                 result.put("attachments/" + documentId, content);
+            } catch (ApiProblemException exception) {
+                throw exception;
             } catch (IOException exception) {
                 throw problem(409, "LEDGER_BACKUP_CONTENT_MISSING", "Backup content is unavailable",
                         "A document file could not be read");
             }
         }
         return result;
+    }
+
+    private byte[] readAttachmentBounded(Path source, long[] archiveTotal) throws IOException {
+        try (InputStream input = Files.newInputStream(source);
+             ByteArrayOutputStream output = new ByteArrayOutputStream()) {
+            byte[] buffer = new byte[8192];
+            long entryTotal = 0;
+            int read;
+            while ((read = input.read(buffer)) >= 0) {
+                entryTotal += read;
+                archiveTotal[0] += read;
+                if (entryTotal > MAX_ATTACHMENT_BYTES || archiveTotal[0] > MAX_ARCHIVE_BYTES) {
+                    throw tooLarge("The uncompressed backup exceeds 100 MiB");
+                }
+                output.write(buffer, 0, read);
+            }
+            return output.toByteArray();
+        }
     }
 
     private ObjectNode manifest(UUID ledgerId, String ledgerName, byte[] data,
@@ -254,10 +279,10 @@ public class LedgerBackupService {
         return manifest;
     }
 
-    private byte[] zip(ObjectNode manifest, byte[] data, Map<String, byte[]> attachments) throws IOException {
+    private byte[] zip(byte[] manifestBytes, byte[] data, Map<String, byte[]> attachments) throws IOException {
         try (ByteArrayOutputStream output = new ByteArrayOutputStream();
              ZipOutputStream zip = new ZipOutputStream(output)) {
-            writeEntry(zip, "manifest.json", objectMapper.writeValueAsBytes(manifest));
+            writeEntry(zip, "manifest.json", manifestBytes);
             writeEntry(zip, "data.json", data);
             for (Map.Entry<String, byte[]> attachment : attachments.entrySet()) {
                 writeEntry(zip, attachment.getKey(), attachment.getValue());
@@ -479,6 +504,13 @@ public class LedgerBackupService {
             ObjectNode row = (ObjectNode) value;
             if ("document_voucher_draft".equals(table)) {
                 remapDraftReferences(row.path("content"), idMap);
+            } else if ("audit_revision".equals(table) && "VOUCHER".equals(row.path("aggregate_type").asText())) {
+                remapVoucherAuditSnapshot(row.path("before_data"), idMap);
+                remapVoucherAuditSnapshot(row.path("after_data"), idMap);
+            } else if ("report_formula_snapshot".equals(table)) {
+                remapFormulaDefinition(row.path("formula_json"), idMap);
+            } else if ("report_formula_revision".equals(table)) {
+                remapFormulaDefinition(row.path("definition_json"), idMap);
             }
             if ("ledger_account".equals(table) && row.hasNonNull("code")) {
                 row.put("code", row.path("code").asText().replace(".", "").replace("-", ""));
@@ -582,7 +614,7 @@ public class LedgerBackupService {
                 if (entry.isDirectory() || !validEntryName(entry.getName()) || !names.add(entry.getName())) {
                     throw invalid("The backup contains an invalid or duplicate ZIP entry");
                 }
-                if (entries.size() >= 1_000) {
+                if (entries.size() >= MAX_ARCHIVE_ENTRIES) {
                     throw tooLarge("The backup contains more than 1,000 entries");
                 }
                 entries.put(entry.getName(), readZipEntry(zip, MAX_ATTACHMENT_BYTES, total));
@@ -844,6 +876,87 @@ public class LedgerBackupService {
             if ("DOCUMENT".equals(voucher.path("source_type").asText()) && !linked.contains(voucher.path("id").asText())) {
                 throw invalid("Document voucher is missing its owning draft");
             }
+        }
+    }
+
+    private void remapVoucherAuditSnapshot(JsonNode snapshot, Map<UUID, UUID> idMap) {
+        if (!(snapshot instanceof ObjectNode node)) {
+            return;
+        }
+        remapKnownUuidField(node, "id", idMap);
+        remapKnownUuidField(node, "ledgerId", idMap);
+        remapKnownUuidField(node, "periodId", idMap);
+        remapKnownUuidField(node, "sourceId", idMap);
+        if (node.path("lines") instanceof ArrayNode lines) {
+            for (JsonNode lineNode : lines) {
+                if (!(lineNode instanceof ObjectNode line)) {
+                    continue;
+                }
+                remapKnownUuidField(line, "id", idMap);
+                remapKnownUuidField(line, "accountId", idMap);
+                remapKnownUuidField(line, "cashFlowItemId", idMap);
+                if (line.path("dimensions") instanceof ArrayNode dimensions) {
+                    for (JsonNode dimNode : dimensions) {
+                        if (!(dimNode instanceof ObjectNode dim)) {
+                            continue;
+                        }
+                        remapKnownUuidField(dim, "dimensionTypeId", idMap);
+                        remapKnownUuidField(dim, "dimensionValueId", idMap);
+                    }
+                }
+            }
+        }
+    }
+
+    private void remapFormulaDefinition(JsonNode definition, Map<UUID, UUID> idMap) {
+        if (!(definition instanceof ObjectNode root)) {
+            return;
+        }
+        if (root.path("groups") instanceof ArrayNode groups) {
+            for (JsonNode group : groups) {
+                if (group.path("lines") instanceof ArrayNode lines) {
+                    for (JsonNode line : lines) {
+                        JsonNode expression = line.path("expression");
+                        if (expression instanceof ObjectNode expr) {
+                            remapFormulaAccountReferences(expr.path("accounts"), idMap);
+                            remapFormulaAccountReferences(expr.path("cashAccounts"), idMap);
+                        }
+                    }
+                }
+            }
+        }
+        if (root.path("rules") instanceof ArrayNode rules) {
+            for (JsonNode rule : rules) {
+                remapFormulaAccountReferences(rule.path("accounts"), idMap);
+            }
+        }
+    }
+
+    private void remapFormulaAccountReferences(JsonNode references, Map<UUID, UUID> idMap) {
+        if (!(references instanceof ArrayNode array)) {
+            return;
+        }
+        for (JsonNode item : array) {
+            if (item instanceof ObjectNode ref && "ACCOUNT_ID".equals(ref.path("type").asText())) {
+                remapKnownUuidField(ref, "value", idMap);
+            }
+        }
+    }
+
+    private void remapKnownUuidField(ObjectNode node, String field, Map<UUID, UUID> idMap) {
+        JsonNode value = node.path(field);
+        if (!value.isTextual()) {
+            return;
+        }
+        UUID previous;
+        try {
+            previous = UUID.fromString(value.asText());
+        } catch (IllegalArgumentException ignored) {
+            return;
+        }
+        UUID mapped = idMap.get(previous);
+        if (mapped != null) {
+            node.put(field, mapped.toString());
         }
     }
 

@@ -3,7 +3,7 @@ import type { FormInstance } from 'antd'
 import { DeleteOutlined, PlusOutlined } from '@ant-design/icons'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import dayjs, { type Dayjs } from 'dayjs'
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { apiData, apiHeaders, createIdempotencyKey, openApiClient, ApiError } from '../api/client'
 import type { components } from '../api/generated'
@@ -11,6 +11,7 @@ import { useAuth } from '../auth/AuthProvider'
 import { clearWorkspaceTabDirty, setWorkspaceTabDirty } from '../components/workspaceDirty'
 import { useWorkspaceTabs } from '../components/workspaceTabs'
 import { voucherTotals } from '../features/vouchers/money'
+import { isSourceVoucher, voucherSourceLabel } from '../features/vouchers/source'
 import { cashFlowAccountReferences, cashFlowItemCodes, definitionFromJson } from '../features/reportFormulas/types'
 import type { AccountReference } from '../features/reportFormulas/types'
 
@@ -262,10 +263,27 @@ function VoucherCashFlowItemCell({ form, fieldName, accountsById, lines, reporta
   </Form.Item>
 }
 
+type PendingCreateAttempt = {
+  idempotencyKey: string
+  body: VoucherCreateRequest
+  serializedBody: string
+}
+
+function isDefiniteCreateValidationRejection(error: unknown): boolean {
+  if (!(error instanceof ApiError)) return false
+  if (error.problem.retryable === true) return false
+  return error.status === 400 || error.status === 422
+}
+
 export function VoucherEditorPage() {
   const { ledgerId = '', voucherId } = useParams(); const { session } = useAuth(); const client = useQueryClient(); const navigate = useNavigate(); const { modal, message } = AntApp.useApp(); const { closeTab } = useWorkspaceTabs(); const [form] = Form.useForm<VoucherForm>(); const [commentAction, setCommentAction] = useState<'approve' | 'reject' | null>(null); const [pendingAction, setPendingAction] = useState<string | null>(null)
   const [savedVoucher, setSavedVoucher] = useState<Voucher | null>(null)
+  const pendingCreateRef = useRef<PendingCreateAttempt | null>(null)
   const tabId = voucherId === 'new' ? 'voucher-new' : `voucher-${voucherId}`; const [dirty, setDirty] = useState(false)
+  useEffect(() => {
+    pendingCreateRef.current = null
+    setSavedVoucher(null)
+  }, [ledgerId, voucherId])
   const accounts = useQuery({ queryKey: ['accounts', ledgerId], queryFn: () => apiData(openApiClient.GET('/v1/ledgers/{ledgerId}/accounts', { headers: apiHeaders(session!), params: { path: { ledgerId } } })), enabled: Boolean(session && ledgerId) })
   const ledger = useQuery({ queryKey: ['ledger', ledgerId], queryFn: () => apiData(openApiClient.GET('/v1/ledgers/{ledgerId}', { headers: apiHeaders(session!), params: { path: { ledgerId } } })), enabled: Boolean(session && ledgerId) })
   const dimensionTypes = useQuery({ queryKey: ['dimension-types', ledgerId], queryFn: () => apiData(openApiClient.GET('/v1/ledgers/{ledgerId}/dimension-types', { headers: apiHeaders(session!), params: { path: { ledgerId } } })), enabled: Boolean(session && ledgerId) })
@@ -325,9 +343,29 @@ export function VoucherEditorPage() {
   const status = persistedVoucher?.status
   const voucherPeriod = periods.data?.find((period) => period.id === persistedVoucher?.periodId)
   const closedPeriod = Boolean(persistedVoucher) && voucherPeriod?.status === 'CLOSED'
-  const editable = !persistedVoucher || voucherPeriod?.status === 'OPEN'
+  const sourceManaged = isSourceVoucher(persistedVoucher)
+  const sourceLabel = voucherSourceLabel(persistedVoucher?.sourceType)
+  const editable = !persistedVoucher || (!sourceManaged && voucherPeriod?.status === 'OPEN')
+  const sendCreateAttempt = async (attempt: PendingCreateAttempt): Promise<Voucher> => {
+    pendingCreateRef.current = attempt
+    try {
+      const created = await apiData(openApiClient.POST('/v1/ledgers/{ledgerId}/vouchers', {
+        headers: { ...apiHeaders(session!), 'Idempotency-Key': attempt.idempotencyKey },
+        params: { path: { ledgerId } },
+        body: attempt.body,
+      }))
+      pendingCreateRef.current = null
+      return created
+    } catch (error) {
+      if (isDefiniteCreateValidationRejection(error)) pendingCreateRef.current = null
+      throw error
+    }
+  }
   const save = useMutation({
     mutationFn: async (value: VoucherForm) => {
+      if (sourceManaged) {
+        throw new Error(`该凭证来源于${sourceLabel}，由来源业务托管，不可直接修改。`)
+      }
       const validation = cashFlowCheckEnabled ? validateCashFlowLines(value.lines, isCashAccount, cashFlowPolicyReady ? reportableCashFlowItems : null) : []
       if (validation.length > 0) throw new CashFlowValidationError(validation)
       const targetVoucher = persistedVoucher
@@ -339,17 +377,47 @@ export function VoucherEditorPage() {
       if (targetVoucher && !dateBelongsToPeriod(voucherPeriod, value.voucherDate)) {
         throw new Error(`凭证保存后不能修改会计期间，日期必须保留在 ${voucherPeriod?.periodCode || '原会计期间'}。`)
       }
-      const requestValue = targetVoucher
-        ? { ...value, periodId: targetVoucher.periodId, voucherNumber: targetVoucher.voucherNumber ?? undefined, voucherType: targetVoucher.voucherType }
-        : value
       if (targetVoucher && targetVoucherId) {
+        const requestValue = { ...value, periodId: targetVoucher.periodId, voucherNumber: targetVoucher.voucherNumber ?? undefined, voucherType: targetVoucher.voucherType }
         const body = buildVoucherRequestBody(requestValue, true, targetVoucher.version)
         return apiData(openApiClient.PUT('/v1/ledgers/{ledgerId}/vouchers/{voucherId}', { headers: apiHeaders(session!), params: { path: { ledgerId, voucherId: targetVoucherId } }, body }))
       }
-      const body = buildVoucherRequestBody(requestValue, false)
-      return apiData(openApiClient.POST('/v1/ledgers/{ledgerId}/vouchers', { headers: { ...apiHeaders(session!), 'Idempotency-Key': createIdempotencyKey() }, params: { path: { ledgerId } }, body }))
+      const nextBody = buildVoucherRequestBody(value, false)
+      const nextSerialized = JSON.stringify(nextBody)
+      const pending = pendingCreateRef.current
+      if (!pending) {
+        return sendCreateAttempt({ idempotencyKey: createIdempotencyKey(), body: nextBody, serializedBody: nextSerialized })
+      }
+      if (pending.serializedBody === nextSerialized) {
+        return sendCreateAttempt(pending)
+      }
+      let confirmedVoucher: Voucher
+      try {
+        confirmedVoucher = await sendCreateAttempt(pending)
+      } catch (error) {
+        if (!isDefiniteCreateValidationRejection(error)) throw error
+        return sendCreateAttempt({ idempotencyKey: createIdempotencyKey(), body: nextBody, serializedBody: nextSerialized })
+      }
+      if (voucherId === 'new') setSavedVoucher(confirmedVoucher)
+      client.setQueryData(['voucher', ledgerId, confirmedVoucher.id], confirmedVoucher)
+      const confirmedPeriod = periods.data?.find((period) => period.id === confirmedVoucher.periodId)
+      if (confirmedPeriod && !dateBelongsToPeriod(confirmedPeriod, value.voucherDate)) {
+        throw new Error(`凭证保存后不能修改会计期间，日期必须保留在 ${confirmedPeriod.periodCode}。`)
+      }
+      const updateBody = buildVoucherRequestBody({
+        ...value,
+        periodId: confirmedVoucher.periodId,
+        voucherNumber: confirmedVoucher.voucherNumber ?? undefined,
+        voucherType: confirmedVoucher.voucherType,
+      }, true, confirmedVoucher.version)
+      return apiData(openApiClient.PUT('/v1/ledgers/{ledgerId}/vouchers/{voucherId}', {
+        headers: apiHeaders(session!),
+        params: { path: { ledgerId, voucherId: confirmedVoucher.id } },
+        body: updateBody,
+      }))
     },
     onSuccess: (value) => {
+      pendingCreateRef.current = null
       const wasExisting = voucherId !== 'new' || savedVoucher !== null
       if (voucherId === 'new') setSavedVoucher(value)
       setDirty(false)
@@ -399,9 +467,15 @@ export function VoucherEditorPage() {
       description="当前页面不会使用不完整的规则执行前端校验，保存或状态操作仍以后端校验结果为准。请刷新后重试。"
       action={<Button size="small" onClick={() => { void cashFlowFormula.refetch(); void cashFlowItems.refetch() }}>重试</Button>}
     />}
+    {sourceManaged && <Alert
+      type="info"
+      showIcon
+      message={`来源凭证：${sourceLabel}`}
+      description="该凭证由来源业务自动生成并托管，当前仅支持查看，不可直接编辑或删除，请前往对应来源业务处理。"
+    />}
     <Card className={`voucher-editor-card${closedPeriod ? ' voucher-editor-card-closed' : ''}`}>
       {closedPeriod && <div className="voucher-closed-stamp" role="status">已结账</div>}
-      <div inert={!editable ? true : undefined} aria-label={!editable ? '已结账凭证，只读' : undefined}>
+      <div inert={!editable ? true : undefined} aria-label={!editable ? (closedPeriod ? '已结账凭证，只读' : `来源凭证（${sourceLabel}），只读`) : undefined}>
       <Form className="voucher-editor-form" form={form} layout="vertical" initialValues={initial} onValuesChange={() => setDirty(true)} onFinish={(value) => save.mutate(value as VoucherForm)}>
       <div className="voucher-document-header">
         <div className="voucher-header-fields">

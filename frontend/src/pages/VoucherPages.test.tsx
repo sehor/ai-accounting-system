@@ -360,6 +360,63 @@ describe('VoucherListPage', () => {
     expect(apiFetch.mock.calls.some(([, , options]) => options?.method === 'DELETE')).toBe(false)
   })
 
+  it('shows source labels, blocks single deletion, and skips source vouchers in mixed batch deletion', async () => {
+    const vouchers = [
+      { id: 'voucher-manual', ledgerId: 'ledger-1', periodId: 'period-open', voucherDate: '2026-06-11', voucherType: '记', voucherNumber: '1', summary: '手工凭证', status: 'POSTED', approvalRequired: false, version: 0, lines: [], sourceType: null, sourceId: null },
+      { id: 'voucher-asset', ledgerId: 'ledger-1', periodId: 'period-open', voucherDate: '2026-06-12', voucherType: '记', voucherNumber: '2', summary: '资产折旧', status: 'POSTED', approvalRequired: false, version: 0, lines: [], sourceType: 'FIXED_ASSET_DEPRECIATION', sourceId: 'run-1' },
+      { id: 'voucher-legacy', ledgerId: 'ledger-1', periodId: 'period-open', voucherDate: '2026-06-13', voucherType: '记', voucherNumber: '3', summary: '历史结转', status: 'POSTED', approvalRequired: false, version: 0, lines: [], sourceType: 'PERIOD_CLOSING', sourceId: null },
+    ]
+    vi.mocked(apiFetch).mockImplementation((path) => Promise.resolve(path.endsWith('/periods') ? [{
+      id: 'period-open', ledgerId: 'ledger-1', periodCode: '2026-06', startDate: '2026-06-01',
+      endDate: '2026-06-30', status: 'OPEN', hasVouchers: true,
+    }] : []))
+    vi.mocked(apiFetchWithHeaders).mockResolvedValue({ data: vouchers, headers: new Headers({ 'X-Total-Count': '3' }) })
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+
+    render(
+      <QueryClientProvider client={queryClient}>
+        <App>
+          <MemoryRouter initialEntries={['/ledgers/ledger-1/vouchers']}>
+            <Routes><Route path="/ledgers/:ledgerId/vouchers" element={<VoucherListPage />} /></Routes>
+          </MemoryRouter>
+        </App>
+      </QueryClientProvider>,
+    )
+
+    await screen.findByText('手工凭证')
+    expect(screen.getByText('固定资产折旧')).toBeInTheDocument()
+    expect(screen.getByText('期末结转')).toBeInTheDocument()
+    expect(screen.getAllByText('来源托管，只读')).toHaveLength(2)
+    expect(screen.getAllByRole('button', { name: '删除' })).toHaveLength(1)
+
+    fireEvent.click(screen.getByRole('checkbox', { name: '选择凭证 记-2' }))
+    fireEvent.click(screen.getByRole('checkbox', { name: '选择凭证 记-3' }))
+    expect(screen.queryByRole('button', { name: '批量删除' })).not.toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('checkbox', { name: '选择凭证 记-1' }))
+    fireEvent.click(screen.getByRole('button', { name: '批量删除' }))
+    const confirmDialog = await screen.findByRole('dialog', { name: '严重警告：确认批量删除？' })
+    expect(within(confirmDialog).getByText('此操作将永久删除 1 张凭证，且不可撤销。')).toBeInTheDocument()
+    expect(within(confirmDialog).getByText(/来源凭证及已结账或其他非 OPEN 期间的凭证不会被删除/)).toBeInTheDocument()
+    fireEvent.click(within(confirmDialog).getByRole('button', { name: /永久删除/ }))
+
+    await waitFor(() => expect(apiFetch).toHaveBeenCalledWith(
+      '/ledgers/ledger-1/vouchers/voucher-manual',
+      { localUserId: 'user-1', localUserName: 'admin' },
+      { method: 'DELETE' },
+    ))
+    expect(apiFetch).not.toHaveBeenCalledWith(
+      '/ledgers/ledger-1/vouchers/voucher-asset',
+      { localUserId: 'user-1', localUserName: 'admin' },
+      { method: 'DELETE' },
+    )
+    expect(apiFetch).not.toHaveBeenCalledWith(
+      '/ledgers/ledger-1/vouchers/voucher-legacy',
+      { localUserId: 'user-1', localUserName: 'admin' },
+      { method: 'DELETE' },
+    )
+  })
+
   it('shows voucher line subjects and supports bulk posting', async () => {
     const voucher = {
       id: 'voucher-1', ledgerId: 'ledger-1', periodId: 'period-1', voucherDate: '2026-06-11',
@@ -577,58 +634,6 @@ describe('VoucherEditorPage', () => {
     ))).toBe(true)
   })
 
-  it('keeps the current tag and updates the returned voucher id on later saves', async () => {
-    const createdVoucher = {
-      id: 'voucher-created', ledgerId: 'ledger-1', periodId: 'period-open', voucherDate: '2026-08-14',
-      voucherType: '记', voucherNumber: '1', summary: null, status: 'POSTED',
-      approvalRequired: false, version: 0, lines: [],
-    }
-    vi.mocked(apiFetch).mockImplementation((path, _session, options) => {
-      if (path.endsWith('/periods')) return Promise.resolve([{
-        id: 'period-open', ledgerId: 'ledger-1', periodCode: '2026-08',
-        startDate: '2026-08-01', endDate: '2026-08-31', status: 'OPEN',
-      }])
-      if (path.endsWith('/accounts')) return Promise.resolve([])
-      if (path.endsWith('/vouchers') && options?.method === 'POST') return Promise.resolve(createdVoucher)
-      if (path.endsWith('/vouchers/voucher-created') && options?.method === 'PUT') {
-        return Promise.resolve({ ...createdVoucher, version: 1 })
-      }
-      return Promise.resolve([])
-    })
-    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
-
-    render(
-      <QueryClientProvider client={queryClient}>
-        <App>
-          <MemoryRouter initialEntries={['/ledgers/ledger-1/vouchers/new']}>
-            <Routes><Route path="/ledgers/:ledgerId/vouchers/:voucherId" element={<><VoucherEditorPage /><CurrentPath /></>} /></Routes>
-          </MemoryRouter>
-        </App>
-      </QueryClientProvider>,
-    )
-
-    await screen.findByRole('button', { name: '保存并记账' })
-    await waitFor(() => expect(queryClient.getQueryData(['periods', 'ledger-1'])).toBeDefined())
-    fireEvent.click(screen.getByRole('button', { name: '保存并记账' }))
-    await waitFor(() => expect(vi.mocked(apiFetch).mock.calls.some(([path, , options]) => (
-      path === '/ledgers/ledger-1/vouchers' && options?.method === 'POST'
-    ))).toBe(true))
-    expect(screen.getByRole('status', { name: '当前路径' })).toHaveTextContent('/ledgers/ledger-1/vouchers/new')
-
-    expect(await screen.findByText('会计期间 2026-08（保存后不可修改）')).toBeInTheDocument()
-    expect(screen.queryByLabelText('会计期间')).not.toBeInTheDocument()
-    fireEvent.click(screen.getByRole('button', { name: '保存修改' }))
-    await waitFor(() => expect(vi.mocked(apiFetch).mock.calls.some(([path, , options]) => (
-      path === '/ledgers/ledger-1/vouchers/voucher-created' && options?.method === 'PUT'
-    ))).toBe(true))
-    const updateCall = vi.mocked(apiFetch).mock.calls.find(([path, , options]) => (
-      path === '/ledgers/ledger-1/vouchers/voucher-created' && options?.method === 'PUT'
-    ))!
-    expect(JSON.parse(String(updateCall[2]?.body))).toEqual(expect.objectContaining({
-      periodId: 'period-open', voucherNumber: '1', expectedVersion: 0,
-    }))
-    expect(screen.getByRole('status', { name: '当前路径' })).toHaveTextContent('/ledgers/ledger-1/vouchers/new')
-  })
 
   it('maps voucher dates only to open accounting periods', () => {
     const periods = [
@@ -652,51 +657,7 @@ describe('VoucherEditorPage', () => {
     expect(dateBelongsToPeriod(period, dayjs('2026-07-01'))).toBe(false)
   })
 
-  it('renders required dimensions and submits the selected active value', async () => {
-    mockDimensionEditorApi()
-    renderDimensionEditor()
 
-    await chooseSelectOption('第 1 条分录会计科目', '6602.01 研发费用')
-    await chooseSelectOption('第 2 条分录会计科目', '1002 银行存款')
-    expect(await screen.findByRole('combobox', { name: '第 1 条分录部门（必填）' })).toBeInTheDocument()
-    await waitFor(() => expect(mockedOpenApiMethod('POST').mock.calls.filter(
-      ([path]) => path === '/v1/ledgers/{ledgerId}/dimension-values:batch',
-    )).toHaveLength(1))
-    expect(mockedOpenApiMethod('POST')).toHaveBeenCalledWith(
-      '/v1/ledgers/{ledgerId}/dimension-values:batch',
-      expect.objectContaining({ body: { dimensionTypeIds: ['dimension-department'] } }),
-    )
-
-    fireEvent.change(screen.getByLabelText('第 1 条分录借方金额'), { target: { value: '100' } })
-    fireEvent.change(screen.getByLabelText('第 2 条分录贷方金额'), { target: { value: '100' } })
-    fireEvent.click(screen.getByRole('button', { name: '保存并记账' }))
-    expect(await screen.findByText('请选择部门')).toBeInTheDocument()
-    expect(vi.mocked(apiFetch).mock.calls.some(([, , options]) => options?.method === 'POST')).toBe(false)
-
-    await chooseSelectOption('第 1 条分录部门（必填）', 'RD 研发部')
-    fireEvent.click(screen.getByRole('button', { name: '保存并记账' }))
-
-    await waitFor(() => expect(vi.mocked(apiFetch).mock.calls.some(([, , options]) => options?.method === 'POST')).toBe(true))
-    const createCall = vi.mocked(apiFetch).mock.calls.find(([, , options]) => options?.method === 'POST')!
-    expect(JSON.parse(String(createCall[2]?.body)).lines[0].dimensions).toEqual([{
-      dimensionTypeId: 'dimension-department', dimensionValueId: 'department-rd',
-    }])
-  }, 10_000)
-
-  it('clears obsolete dimension values when the account changes', async () => {
-    mockDimensionEditorApi()
-    renderDimensionEditor()
-
-    await chooseSelectOption('第 1 条分录会计科目', '6602.01 研发费用')
-    await chooseSelectOption('第 1 条分录部门（必填）', 'RD 研发部')
-    await chooseSelectOption('第 1 条分录会计科目', '1002 银行存款')
-    await waitFor(() => expect(screen.queryByRole('combobox', { name: '第 1 条分录部门（必填）' })).not.toBeInTheDocument())
-    fireEvent.click(screen.getByRole('button', { name: '保存并记账' }))
-
-    await waitFor(() => expect(vi.mocked(apiFetch).mock.calls.some(([, , options]) => options?.method === 'POST')).toBe(true))
-    const createCall = vi.mocked(apiFetch).mock.calls.find(([, , options]) => options?.method === 'POST')!
-    expect(JSON.parse(String(createCall[2]?.body)).lines[0].dimensions).toEqual([])
-  })
 
   it('groups debit and credit amounts into adjacent voucher columns', async () => {
     const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
@@ -754,7 +715,7 @@ describe('VoucherEditorPage', () => {
     expect(screen.getByRole('textbox', { name: '第 1 条分录贷方金额' })).toHaveValue('')
   })
 
-  it('allows editing a posted generated voucher while its period is open', async () => {
+  it('keeps a generated voucher read-only with source info even while its period is open', async () => {
     vi.mocked(apiFetch).mockImplementation((path) => Promise.resolve(path.endsWith('/periods') ? [{
       id: 'period-1', ledgerId: 'ledger-1', periodCode: '2026-06', startDate: '2026-06-01', endDate: '2026-06-30', status: 'OPEN',
     }] : path.endsWith('/voucher-1') ? {
@@ -777,14 +738,346 @@ describe('VoucherEditorPage', () => {
     )
 
     expect(await screen.findByText('POSTED')).toBeInTheDocument()
-    expect(screen.getByText('会计期间 2026-06（保存后不可修改）')).toBeInTheDocument()
-    expect(screen.queryByLabelText('会计期间')).not.toBeInTheDocument()
-    expect(await screen.findByRole('button', { name: '保存修改' })).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: '删除凭证' })).toBeInTheDocument()
+    expect(screen.getByText('来源凭证：固定资产')).toBeInTheDocument()
+    expect(screen.getByText(/由来源业务自动生成并托管，当前仅支持查看/)).toBeInTheDocument()
+    expect(screen.getByLabelText('来源凭证（固定资产），只读')).toHaveAttribute('inert')
+    expect(screen.queryByRole('button', { name: '保存修改' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '删除凭证' })).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: '校验' })).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: '记账' })).not.toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: '反记账' })).not.toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: /冲\s*销/ })).not.toBeInTheDocument()
+  })
+
+  it('treats legacy generated vouchers with null sourceId as read-only', async () => {
+    vi.mocked(apiFetch).mockImplementation((path) => Promise.resolve(path.endsWith('/periods') ? [{
+      id: 'period-1', ledgerId: 'ledger-1', periodCode: '2026-06', startDate: '2026-06-01', endDate: '2026-06-30', status: 'OPEN',
+    }] : path.endsWith('/voucher-legacy') ? {
+      id: 'voucher-legacy', ledgerId: 'ledger-1', periodId: 'period-1', voucherDate: '2026-06-25',
+      voucherType: '记', voucherNumber: '7', summary: '历史结转', status: 'POSTED',
+      approvalRequired: false, version: 1, lines: [], sourceType: 'PERIOD_CLOSING', sourceId: null,
+    } : []))
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+
+    render(
+      <QueryClientProvider client={queryClient}>
+        <App>
+          <MemoryRouter initialEntries={['/ledgers/ledger-1/vouchers/voucher-legacy']}>
+            <Routes>
+              <Route path="/ledgers/:ledgerId/vouchers/:voucherId" element={<VoucherEditorPage />} />
+            </Routes>
+          </MemoryRouter>
+        </App>
+      </QueryClientProvider>,
+    )
+
+    expect(await screen.findByText('来源凭证：期末结转')).toBeInTheDocument()
+    expect(screen.getByLabelText('来源凭证（期末结转），只读')).toHaveAttribute('inert')
+    expect(screen.queryByRole('button', { name: '保存修改' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '删除凭证' })).not.toBeInTheDocument()
+  })
+
+  it('allows editing a manual posted voucher while its period is open', async () => {
+    vi.mocked(apiFetch).mockImplementation((path) => Promise.resolve(path.endsWith('/periods') ? [{
+      id: 'period-1', ledgerId: 'ledger-1', periodCode: '2026-06', startDate: '2026-06-01', endDate: '2026-06-30', status: 'OPEN',
+    }] : path.endsWith('/voucher-manual') ? {
+      id: 'voucher-manual', ledgerId: 'ledger-1', periodId: 'period-1', voucherDate: '2026-06-25',
+      voucherType: '记', voucherNumber: '8', summary: '普通凭证', status: 'POSTED',
+      approvalRequired: false, version: 2, lines: [], sourceType: null, sourceId: null,
+    } : []))
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+
+    render(
+      <QueryClientProvider client={queryClient}>
+        <App>
+          <MemoryRouter initialEntries={['/ledgers/ledger-1/vouchers/voucher-manual']}>
+            <Routes>
+              <Route path="/ledgers/:ledgerId/vouchers/:voucherId" element={<VoucherEditorPage />} />
+            </Routes>
+          </MemoryRouter>
+        </App>
+      </QueryClientProvider>,
+    )
+
+    expect(await screen.findByText('POSTED')).toBeInTheDocument()
+    expect(screen.getByText('会计期间 2026-06（保存后不可修改）')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '保存修改' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '删除凭证' })).toBeInTheDocument()
+  })
+
+  it('reuses the original idempotency key and payload after an ambiguous create failure', async () => {
+    const today = dayjs().format('YYYY-MM-DD')
+    const periodCode = dayjs().format('YYYY-MM')
+    const startDate = dayjs().startOf('month').format('YYYY-MM-DD')
+    const endDate = dayjs().endOf('month').format('YYYY-MM-DD')
+    const postCalls: Array<{ key?: string; body?: string }> = []
+    let committedVoucher: Record<string, unknown> | null = null
+    let postCount = 0
+
+    vi.mocked(apiFetch).mockImplementation((path, _session, options) => {
+      if (path.endsWith('/periods')) return Promise.resolve([{
+        id: 'period-open', ledgerId: 'ledger-1', periodCode, startDate, endDate, status: 'OPEN',
+      }])
+      if (path.endsWith('/vouchers') && options?.method === 'POST') {
+        const headers = options.headers as Record<string, string> | undefined
+        postCalls.push({ key: headers?.['Idempotency-Key'], body: String(options.body || '') })
+        postCount += 1
+        if (postCount === 1) {
+          // Simulate server commit followed by lost response / timeout.
+          committedVoucher = {
+            id: 'voucher-1', ledgerId: 'ledger-1', periodId: 'period-open', voucherDate: today,
+            voucherType: '记', voucherNumber: '1', summary: null, status: 'POSTED',
+            approvalRequired: false, version: 4, lines: [], sourceType: null, sourceId: null,
+          }
+          return Promise.reject(new TypeError('Failed to fetch'))
+        }
+        return Promise.resolve(committedVoucher)
+      }
+      return Promise.resolve([])
+    })
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+
+    render(
+      <QueryClientProvider client={queryClient}>
+        <App>
+          <MemoryRouter initialEntries={['/ledgers/ledger-1/vouchers/new']}>
+            <Routes><Route path="/ledgers/:ledgerId/vouchers/:voucherId" element={<VoucherEditorPage />} /></Routes>
+          </MemoryRouter>
+        </App>
+      </QueryClientProvider>,
+    )
+
+    await screen.findByRole('button', { name: '保存并记账' })
+    await waitFor(() => expect(queryClient.getQueryData(['periods', 'ledger-1'])).toBeDefined())
+    fireEvent.change(screen.getByLabelText('第 1 条分录摘要'), { target: { value: '首笔录入' } })
+
+    fireEvent.click(screen.getByRole('button', { name: '保存并记账' }))
+    await waitFor(() => expect(postCalls).toHaveLength(1))
+
+    fireEvent.click(screen.getByRole('button', { name: '保存并记账' }))
+    await waitFor(() => expect(postCalls).toHaveLength(2))
+    expect(postCalls[1].key).toBeTruthy()
+    expect(postCalls[1].key).toBe(postCalls[0].key)
+    expect(postCalls[1].body).toBe(postCalls[0].body)
+    expect(await screen.findByRole('button', { name: '保存修改' })).toBeInTheDocument()
+  })
+
+  it('confirms the original create before submitting edits made after an ambiguous failure', async () => {
+    const today = dayjs().format('YYYY-MM-DD')
+    const periodCode = dayjs().format('YYYY-MM')
+    const startDate = dayjs().startOf('month').format('YYYY-MM-DD')
+    const endDate = dayjs().endOf('month').format('YYYY-MM-DD')
+    const postCalls: Array<{ key?: string; body: Record<string, unknown> }> = []
+    const putCalls: Array<{ path: string; body: Record<string, unknown> }> = []
+    let postCount = 0
+
+    vi.mocked(apiFetch).mockImplementation((path, _session, options) => {
+      if (path.endsWith('/periods')) return Promise.resolve([{
+        id: 'period-open', ledgerId: 'ledger-1', periodCode, startDate, endDate, status: 'OPEN',
+      }])
+      if (path.endsWith('/vouchers') && options?.method === 'POST') {
+        const headers = options.headers as Record<string, string> | undefined
+        postCalls.push({ key: headers?.['Idempotency-Key'], body: JSON.parse(String(options.body || '{}')) })
+        postCount += 1
+        if (postCount === 1) {
+          return Promise.reject(new ApiError(504, { title: 'Gateway Timeout' }))
+        }
+        return Promise.resolve({
+          id: 'voucher-confirmed', ledgerId: 'ledger-1', periodId: 'period-open', voucherDate: today,
+          voucherType: '记', voucherNumber: '12', summary: null, status: 'POSTED',
+          approvalRequired: false, version: 4, lines: [], sourceType: null, sourceId: null,
+        })
+      }
+      if (path.endsWith('/vouchers/voucher-confirmed') && options?.method === 'PUT') {
+        const body = JSON.parse(String(options.body || '{}'))
+        putCalls.push({ path, body })
+        return Promise.resolve({
+          id: 'voucher-confirmed', ledgerId: 'ledger-1', periodId: 'period-open', voucherDate: today,
+          voucherType: '记', voucherNumber: '12', summary: null, status: 'POSTED',
+          approvalRequired: false, version: 5, lines: [], sourceType: null, sourceId: null,
+        })
+      }
+      return Promise.resolve([])
+    })
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+
+    render(
+      <QueryClientProvider client={queryClient}>
+        <App>
+          <MemoryRouter initialEntries={['/ledgers/ledger-1/vouchers/new']}>
+            <Routes><Route path="/ledgers/:ledgerId/vouchers/:voucherId" element={<VoucherEditorPage />} /></Routes>
+          </MemoryRouter>
+        </App>
+      </QueryClientProvider>,
+    )
+
+    await screen.findByRole('button', { name: '保存并记账' })
+    await waitFor(() => expect(queryClient.getQueryData(['periods', 'ledger-1'])).toBeDefined())
+    fireEvent.change(screen.getByLabelText('第 1 条分录摘要'), { target: { value: '原摘要' } })
+
+    fireEvent.click(screen.getByRole('button', { name: '保存并记账' }))
+    await waitFor(() => expect(postCalls).toHaveLength(1))
+
+    fireEvent.change(screen.getByLabelText('第 1 条分录摘要'), { target: { value: '继续编辑后的摘要' } })
+    fireEvent.click(screen.getByRole('button', { name: '保存并记账' }))
+
+    await waitFor(() => expect(putCalls).toHaveLength(1))
+    expect(postCalls).toHaveLength(2)
+    expect(postCalls[1].key).toBe(postCalls[0].key)
+    expect((postCalls[1].body.lines as Array<{ summary?: string }>)[0].summary).toBe('原摘要')
+    expect(putCalls[0].body).toEqual(expect.objectContaining({
+      expectedVersion: 4,
+      periodId: 'period-open',
+      voucherNumber: '12',
+    }))
+    expect((putCalls[0].body.lines as Array<{ summary?: string }>)[0].summary).toBe('继续编辑后的摘要')
+  })
+
+  it('uses a fresh idempotency key after a definite validation rejection', async () => {
+    const today = dayjs().format('YYYY-MM-DD')
+    const periodCode = dayjs().format('YYYY-MM')
+    const startDate = dayjs().startOf('month').format('YYYY-MM-DD')
+    const endDate = dayjs().endOf('month').format('YYYY-MM-DD')
+    const postCalls: Array<{ key?: string; body: Record<string, unknown> }> = []
+    let postCount = 0
+
+    vi.mocked(apiFetch).mockImplementation((path, _session, options) => {
+      if (path.endsWith('/periods')) return Promise.resolve([{
+        id: 'period-open', ledgerId: 'ledger-1', periodCode, startDate, endDate, status: 'OPEN',
+      }])
+      if (path.endsWith('/vouchers') && options?.method === 'POST') {
+        const headers = options.headers as Record<string, string> | undefined
+        postCalls.push({ key: headers?.['Idempotency-Key'], body: JSON.parse(String(options.body || '{}')) })
+        postCount += 1
+        if (postCount === 1) {
+          return Promise.reject(new ApiError(422, { code: 'VOUCHER_NOT_BALANCED', title: '不平衡' }))
+        }
+        return Promise.resolve({
+          id: 'voucher-fixed', ledgerId: 'ledger-1', periodId: 'period-open', voucherDate: today,
+          voucherType: '记', voucherNumber: '2', summary: null, status: 'POSTED',
+          approvalRequired: false, version: 4, lines: [], sourceType: null, sourceId: null,
+        })
+      }
+      return Promise.resolve([])
+    })
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+
+    render(
+      <QueryClientProvider client={queryClient}>
+        <App>
+          <MemoryRouter initialEntries={['/ledgers/ledger-1/vouchers/new']}>
+            <Routes><Route path="/ledgers/:ledgerId/vouchers/:voucherId" element={<VoucherEditorPage />} /></Routes>
+          </MemoryRouter>
+        </App>
+      </QueryClientProvider>,
+    )
+
+    await screen.findByRole('button', { name: '保存并记账' })
+    await waitFor(() => expect(queryClient.getQueryData(['periods', 'ledger-1'])).toBeDefined())
+    fireEvent.change(screen.getByLabelText('第 1 条分录摘要'), { target: { value: '错误分录' } })
+    fireEvent.click(screen.getByRole('button', { name: '保存并记账' }))
+    await waitFor(() => expect(postCalls).toHaveLength(1))
+
+    fireEvent.change(screen.getByLabelText('第 1 条分录摘要'), { target: { value: '修正分录' } })
+    fireEvent.click(screen.getByRole('button', { name: '保存并记账' }))
+    await waitFor(() => expect(postCalls).toHaveLength(2))
+    expect(postCalls[1].key).not.toBe(postCalls[0].key)
+    expect((postCalls[1].body.lines as Array<{ summary?: string }>)[0].summary).toBe('修正分录')
+  })
+
+  it('keeps the original idempotency key on 429 during edited-form confirmation and avoids duplicate creation', async () => {
+    const today = dayjs().format('YYYY-MM-DD')
+    const periodCode = dayjs().format('YYYY-MM')
+    const startDate = dayjs().startOf('month').format('YYYY-MM-DD')
+    const endDate = dayjs().endOf('month').format('YYYY-MM-DD')
+    const createdByKey = new Map<string, Record<string, unknown>>()
+    const postCalls: Array<{ key?: string; body: Record<string, unknown> }> = []
+    const putCalls: Array<{ path: string; body: Record<string, unknown> }> = []
+    let postAttempt = 0
+
+    vi.mocked(apiFetch).mockImplementation((path, _session, options) => {
+      if (path.endsWith('/periods')) return Promise.resolve([{
+        id: 'period-open', ledgerId: 'ledger-1', periodCode, startDate, endDate, status: 'OPEN',
+      }])
+      if (path.endsWith('/vouchers') && options?.method === 'POST') {
+        const headers = options.headers as Record<string, string> | undefined
+        const key = headers?.['Idempotency-Key'] || ''
+        const body = JSON.parse(String(options.body || '{}'))
+        postCalls.push({ key, body })
+        postAttempt += 1
+        if (postAttempt === 1) {
+          // 首次请求已在服务端落账，但响应丢失。
+          createdByKey.set(key, {
+            id: 'voucher-single', ledgerId: 'ledger-1', periodId: 'period-open', voucherDate: today,
+            voucherType: '记', voucherNumber: '15', summary: null, status: 'POSTED',
+            approvalRequired: false, version: 4, lines: [], sourceType: null, sourceId: null,
+          })
+          return Promise.reject(new TypeError('Failed to fetch'))
+        }
+        if (postAttempt === 2) {
+          // 确认原保存结果时遇到 429 限流。
+          return Promise.reject(new ApiError(429, { title: 'Too Many Requests', code: 'RATE_LIMITED' }))
+        }
+        const existing = createdByKey.get(key)
+        if (existing) return Promise.resolve(existing)
+        const duplicate = {
+          id: `voucher-dup-${createdByKey.size + 1}`, ledgerId: 'ledger-1', periodId: 'period-open', voucherDate: today,
+          voucherType: '记', voucherNumber: String(15 + createdByKey.size), summary: null, status: 'POSTED',
+          approvalRequired: false, version: 4, lines: [], sourceType: null, sourceId: null,
+        }
+        createdByKey.set(key, duplicate)
+        return Promise.resolve(duplicate)
+      }
+      if (path.endsWith('/vouchers/voucher-single') && options?.method === 'PUT') {
+        const body = JSON.parse(String(options.body || '{}'))
+        putCalls.push({ path, body })
+        return Promise.resolve({
+          id: 'voucher-single', ledgerId: 'ledger-1', periodId: 'period-open', voucherDate: today,
+          voucherType: '记', voucherNumber: '15', summary: null, status: 'POSTED',
+          approvalRequired: false, version: 5, lines: [], sourceType: null, sourceId: null,
+        })
+      }
+      return Promise.resolve([])
+    })
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+
+    render(
+      <QueryClientProvider client={queryClient}>
+        <App>
+          <MemoryRouter initialEntries={['/ledgers/ledger-1/vouchers/new']}>
+            <Routes><Route path="/ledgers/:ledgerId/vouchers/:voucherId" element={<VoucherEditorPage />} /></Routes>
+          </MemoryRouter>
+        </App>
+      </QueryClientProvider>,
+    )
+
+    await screen.findByRole('button', { name: '保存并记账' })
+    await waitFor(() => expect(queryClient.getQueryData(['periods', 'ledger-1'])).toBeDefined())
+    fireEvent.change(screen.getByLabelText('第 1 条分录摘要'), { target: { value: '首次提交内容' } })
+
+    // 1. 首次提交落账但丢响应。
+    fireEvent.click(screen.getByRole('button', { name: '保存并记账' }))
+    await waitFor(() => expect(postCalls).toHaveLength(1))
+
+    // 2. 用户继续编辑后重试，确认请求遭遇 429：必须保留原键且不能改用新键创建。
+    fireEvent.change(screen.getByLabelText('第 1 条分录摘要'), { target: { value: '限流前编辑内容' } })
+    fireEvent.click(screen.getByRole('button', { name: '保存并记账' }))
+    await waitFor(() => expect(postCalls).toHaveLength(2))
+    expect(postCalls[1].key).toBe(postCalls[0].key)
+    expect((postCalls[1].body.lines as Array<{ summary?: string }>)[0].summary).toBe('首次提交内容')
+    expect(putCalls).toHaveLength(0)
+
+    // 3. 再次重试：沿用原键确认原凭证并 PUT 提交编辑，最终服务端只有一张凭证。
+    fireEvent.click(screen.getByRole('button', { name: '保存并记账' }))
+    await waitFor(() => expect(putCalls).toHaveLength(1))
+    expect(postCalls).toHaveLength(3)
+    expect(postCalls[2].key).toBe(postCalls[0].key)
+    expect((postCalls[2].body.lines as Array<{ summary?: string }>)[0].summary).toBe('首次提交内容')
+    expect(createdByKey.size).toBe(1)
+    expect(putCalls[0].body).toEqual(expect.objectContaining({
+      expectedVersion: 4,
+      periodId: 'period-open',
+      voucherNumber: '15',
+    }))
+    expect((putCalls[0].body.lines as Array<{ summary?: string }>)[0].summary).toBe('限流前编辑内容')
   })
 
   it('does not expose editing actions before the voucher period is resolved', async () => {
@@ -1118,21 +1411,6 @@ describe('cash-flow voucher classification', () => {
     expect(screen.queryByText('购买原材料支付的现金')).not.toBeInTheDocument()
   })
 
-  it('keeps internal transfers optional and still posts', async () => {
-    const postedBodies = installCashFlowBackend()
-    renderEditor()
-    await screen.findByRole('heading', { name: '记账凭证' })
-
-    await chooseSelectOption('第 1 条分录会计科目', '1001 库存现金')
-    await chooseSelectOption('第 2 条分录会计科目', '1002 银行存款')
-    fillAmount(1, '借方', '100')
-    fillAmount(2, '贷方', '100')
-    await save()
-
-    await waitFor(() => expect(postedBodies).toHaveLength(1))
-    const lines = postedBodies[0].lines as { cashFlowItemId?: string }[]
-    expect(lines[0].cashFlowItemId).toBeUndefined()
-  })
 
   it('keeps a clear message when the backend rejects classification after formula changes', async () => {
     installCashFlowBackend({

@@ -72,7 +72,11 @@ public interface VoucherRepository {
 
     void createLineDimensionsBatch(List<LineDimensionInsert> dimensions);
 
-    boolean controlsComplete(UUID ledgerId, UUID voucherId);
+    default boolean controlsComplete(UUID ledgerId, UUID voucherId) {
+        return controlsComplete(ledgerId, voucherId, Set.of());
+    }
+
+    boolean controlsComplete(UUID ledgerId, UUID voucherId, Set<String> preservedHistoricalBindings);
 
     /** Derives the internal business role from the voucher lines and same-period posted facts. */
     void reclassifyAccountingRole(UUID ledgerId, UUID voucherId);
@@ -130,7 +134,7 @@ public interface VoucherRepository {
     record VoucherState(String status, boolean approvalRequired, long version, String sourceType, UUID sourceId) {
 
         public boolean generated() {
-            return sourceType != null;
+            return sourceType != null && !sourceType.isBlank();
         }
     }
 

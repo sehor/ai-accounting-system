@@ -35,14 +35,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 import java.util.stream.Collectors;
-import java.io.ByteArrayOutputStream;
 import java.io.IOException;
-import org.apache.poi.ss.usermodel.Cell;
-import org.apache.poi.ss.usermodel.CellType;
-import org.apache.poi.ss.usermodel.DataFormatter;
-import org.apache.poi.ss.usermodel.DateUtil;
-import org.apache.poi.ss.usermodel.Row;
-import org.apache.poi.xssf.usermodel.XSSFWorkbook;
 import org.springframework.web.multipart.MultipartFile;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -61,6 +54,7 @@ public class DefaultFixedAssetService implements FixedAssetService, FixedAssetDi
     private final VoucherService vouchers;
     private final GeneratedVoucherCommandService generatedVouchers;
     private final AuditSnapshotSerializer auditSnapshots;
+    private final FixedAssetImportWorkbookParser importWorkbookParser = new FixedAssetImportWorkbookParser();
 
     public DefaultFixedAssetService(FixedAssetRepository assets, LedgerAccessService ledgerAccess,
                                     LedgerService ledgers, VoucherService vouchers,
@@ -423,24 +417,36 @@ public class DefaultFixedAssetService implements FixedAssetService, FixedAssetDi
         VoucherResponses.Voucher transferVoucher = createVoucher(actorId, ledgerId, period, "FA-CLEAR-" + shortId(assetId),
                 "固定资产清理结转：" + row.code(), transfer, "FIXED_ASSET_DISPOSAL", assetId);
 
-        List<VoucherRequests.Line> settlement = new ArrayList<>();
-        BigDecimal proceedsWithTax = request.proceeds().add(request.outputTax());
-        addLine(settlement, request.receiptAccountId(), "DEBIT", proceedsWithTax, baseCurrency, "收到处置款");
-        addLine(settlement, row.clearingAccountId(), "CREDIT", request.proceeds(), baseCurrency, "处置收入结转");
-        addLine(settlement, request.outputTaxAccountId(), "CREDIT", request.outputTax(), baseCurrency, "处置销项税");
-        addLine(settlement, row.clearingAccountId(), "DEBIT", request.clearingCost(), baseCurrency, "处置清理费用");
-        addLine(settlement, request.inputTaxAccountId(), "DEBIT", request.clearingInputTax(), baseCurrency, "清理费用进项税");
-        addLine(settlement, request.paymentAccountId(), "CREDIT", request.clearingCost().add(request.clearingInputTax()), baseCurrency, "支付清理费用");
         BigDecimal gainOrLoss = request.proceeds().subtract(carrying).subtract(request.clearingCost()).setScale(2, RoundingMode.HALF_UP);
-        if (gainOrLoss.signum() >= 0) {
-            addLine(settlement, row.clearingAccountId(), "DEBIT", gainOrLoss, baseCurrency, "结转处置收益");
-            addLine(settlement, row.disposalGainAccountId(), "CREDIT", gainOrLoss, baseCurrency, "处置收益");
-        } else {
-            addLine(settlement, row.disposalLossAccountId(), "DEBIT", gainOrLoss.abs(), baseCurrency, "处置损失");
-            addLine(settlement, row.clearingAccountId(), "CREDIT", gainOrLoss.abs(), baseCurrency, "结转处置损失");
+        boolean zeroSettlement = carrying.signum() == 0
+                && request.proceeds().signum() == 0
+                && request.outputTax().signum() == 0
+                && request.clearingCost().signum() == 0
+                && request.clearingInputTax().signum() == 0;
+        UUID settlementVoucherId = null;
+        if (!zeroSettlement) {
+            List<VoucherRequests.Line> settlement = new ArrayList<>();
+            BigDecimal proceedsWithTax = request.proceeds().add(request.outputTax());
+            addLine(settlement, request.receiptAccountId(), "DEBIT", proceedsWithTax, baseCurrency, "收到处置款");
+            addLine(settlement, row.clearingAccountId(), "CREDIT", request.proceeds(), baseCurrency, "处置收入结转");
+            addLine(settlement, request.outputTaxAccountId(), "CREDIT", request.outputTax(), baseCurrency, "处置销项税");
+            addLine(settlement, row.clearingAccountId(), "DEBIT", request.clearingCost(), baseCurrency, "处置清理费用");
+            addLine(settlement, request.inputTaxAccountId(), "DEBIT", request.clearingInputTax(), baseCurrency, "清理费用进项税");
+            addLine(settlement, request.paymentAccountId(), "CREDIT", request.clearingCost().add(request.clearingInputTax()), baseCurrency, "支付清理费用");
+            if (gainOrLoss.signum() >= 0) {
+                addLine(settlement, row.clearingAccountId(), "DEBIT", gainOrLoss, baseCurrency, "结转处置收益");
+                addLine(settlement, row.disposalGainAccountId(), "CREDIT", gainOrLoss, baseCurrency, "处置收益");
+            } else {
+                addLine(settlement, row.disposalLossAccountId(), "DEBIT", gainOrLoss.abs(), baseCurrency, "处置损失");
+                addLine(settlement, row.clearingAccountId(), "CREDIT", gainOrLoss.abs(), baseCurrency, "结转处置损失");
+            }
+            if (!settlement.isEmpty()) {
+                VoucherResponses.Voucher settlementVoucher = createVoucher(actorId, ledgerId, period,
+                        "FA-SETTLE-" + shortId(assetId), "固定资产处置结算：" + row.code(),
+                        settlement, "FIXED_ASSET_DISPOSAL", assetId);
+                settlementVoucherId = settlementVoucher.id();
+            }
         }
-        VoucherResponses.Voucher settlementVoucher = createVoucher(actorId, ledgerId, period, "FA-SETTLE-" + shortId(assetId),
-                "固定资产处置结算：" + row.code(), settlement, "FIXED_ASSET_DISPOSAL", assetId);
         AssetRecord disposed = new AssetRecord(row.id(), row.ledgerId(), row.categoryId(), row.categoryCode(), row.categoryName(),
                 row.code(), row.name(), "DISPOSED", row.quantity(), row.serviceDate(), row.originalCost(), row.inputTax(),
                 row.usefulLifeMonths(), row.residualRate(), row.openingAccumulatedDepreciation(), row.openingDepreciatedMonths(),
@@ -454,10 +460,10 @@ public class DefaultFixedAssetService implements FixedAssetService, FixedAssetDi
                 period.id(), request.disposalDate(), request.reason().trim(), request.proceeds(), request.outputTax(),
                 request.clearingCost(), request.clearingInputTax(), request.receiptAccountId(), request.paymentAccountId(),
                 request.outputTaxAccountId(), request.inputTaxAccountId(), depreciationVoucherId, transferVoucher.id(),
-                settlementVoucher.id(), carrying, gainOrLoss);
+                settlementVoucherId, carrying, gainOrLoss);
         assets.insertDisposal(disposal, actorId);
         return new FixedAssetResponses.Disposal(disposal.id(), assetId, period.id(), depreciationVoucherId,
-                transferVoucher.id(), settlementVoucher.id(), carrying, gainOrLoss);
+                transferVoucher.id(), settlementVoucherId, carrying, gainOrLoss);
     }
 
     @Override
@@ -487,9 +493,14 @@ public class DefaultFixedAssetService implements FixedAssetService, FixedAssetDi
 
         VoucherResponses.Voucher transfer = ownedVoucher(actorId, ledgerId, disposal.transferVoucherId(),
                 disposal.periodId(), "FIXED_ASSET_DISPOSAL", assetId, disposalIntegrityProblem());
-        VoucherResponses.Voucher settlement = ownedVoucher(actorId, ledgerId, disposal.settlementVoucherId(),
-                disposal.periodId(), "FIXED_ASSET_DISPOSAL", assetId, disposalIntegrityProblem());
-        if (transfer.id().equals(settlement.id())) throw disposalIntegrityProblem();
+        VoucherResponses.Voucher settlement = null;
+        if (disposal.settlementVoucherId() != null) {
+            settlement = ownedVoucher(actorId, ledgerId, disposal.settlementVoucherId(),
+                    disposal.periodId(), "FIXED_ASSET_DISPOSAL", assetId, disposalIntegrityProblem());
+            if (transfer.id().equals(settlement.id())) throw disposalIntegrityProblem();
+        } else if (!disposal.zeroSettlement()) {
+            throw disposalIntegrityProblem();
+        }
         RunRecord depreciationRun = null;
         VoucherResponses.Voucher depreciation = null;
         List<LineRecord> depreciationLines = List.of();
@@ -512,7 +523,8 @@ public class DefaultFixedAssetService implements FixedAssetService, FixedAssetDi
             depreciation = ownedVoucher(actorId, ledgerId, disposal.depreciationVoucherId(),
                     disposal.periodId(), "FIXED_ASSET_DEPRECIATION", depreciationRun.id(),
                     disposalIntegrityProblem());
-            if (depreciation.id().equals(transfer.id()) || depreciation.id().equals(settlement.id())
+            if (depreciation.id().equals(transfer.id())
+                    || (settlement != null && depreciation.id().equals(settlement.id()))
                     || depreciationRun.totalAmount().compareTo(lines.get(0).amount()) != 0
                     || depreciation.lines().stream()
                     .noneMatch(line -> line.id().equals(lines.get(0).voucherLineId()))) {
@@ -539,8 +551,10 @@ public class DefaultFixedAssetService implements FixedAssetService, FixedAssetDi
         }
         generatedVouchers.deleteGenerated(actorId, ledgerId, transfer.id(), "FIXED_ASSET_DISPOSAL",
                 assetId, transfer.version(), cancellationReason);
-        generatedVouchers.deleteGenerated(actorId, ledgerId, settlement.id(), "FIXED_ASSET_DISPOSAL",
-                assetId, settlement.version(), cancellationReason);
+        if (settlement != null) {
+            generatedVouchers.deleteGenerated(actorId, ledgerId, settlement.id(), "FIXED_ASSET_DISPOSAL",
+                    assetId, settlement.version(), cancellationReason);
+        }
 
         AssetRecord restored = new AssetRecord(row.id(), row.ledgerId(), row.categoryId(), row.categoryCode(),
                 row.categoryName(), row.code(), row.name(), "ACTIVE", row.quantity(), row.serviceDate(),
@@ -644,103 +658,33 @@ public class DefaultFixedAssetService implements FixedAssetService, FixedAssetDi
     @Override
     public byte[] importTemplate(UUID actorId, UUID ledgerId) {
         requireRole(actorId, ledgerId, READ_ROLES);
-        try (XSSFWorkbook workbook = new XSSFWorkbook(); ByteArrayOutputStream output = new ByteArrayOutputStream()) {
-            var sheet = workbook.createSheet("固定资产导入");
-            String[] headers = {"类别编码", "资产编码", "资产名称", "数量", "启用日期", "原值", "进项税额",
-                    "使用期限（月）", "残值率（%）", "期初累计折旧", "期初已折旧月数", "期初减值", "备注"};
-            Row header = sheet.createRow(0);
-            for (int i = 0; i < headers.length; i++) {
-                header.createCell(i).setCellValue(headers[i]);
-                sheet.setColumnWidth(i, 18 * 256);
-            }
-            Row example = sheet.createRow(1);
-            example.createCell(0).setCellValue("EQUIPMENT");
-            example.createCell(1).setCellValue("FA-0001");
-            example.createCell(2).setCellValue("示例设备");
-            example.createCell(3).setCellValue(1);
-            example.createCell(4).setCellValue("2026-01-01");
-            example.createCell(5).setCellValue(10000);
-            example.createCell(6).setCellValue(0);
-            example.createCell(7).setCellValue(36);
-            example.createCell(8).setCellValue(5);
-            example.createCell(9).setCellValue(0);
-            example.createCell(10).setCellValue(0);
-            example.createCell(11).setCellValue(0);
-            example.createCell(12).setCellValue("请删除示例行");
-            workbook.write(output);
-            return output.toByteArray();
-        } catch (IOException exception) {
-            throw problem(500, "FIXED_ASSET_TEMPLATE_FAILED", "Template generation failed", "The import template could not be generated");
-        }
+        return importWorkbookParser.buildTemplate();
     }
 
     @Override
     @Transactional
     public FixedAssetResponses.ImportResult importAssets(UUID actorId, UUID ledgerId, MultipartFile file) {
         requireCommandRole(actorId, ledgerId, WRITE_ROLES);
-        if (file == null || file.isEmpty() || file.getSize() > 10L * 1024 * 1024) {
+        if (file == null || file.isEmpty() || file.getSize() > FixedAssetImportWorkbookParser.MAX_IMPORT_BYTES) {
             throw problem(413, "FIXED_ASSET_IMPORT_TOO_LARGE", "Import file is too large", "Use a non-empty .xlsx file up to 10 MiB");
         }
-        List<String> errors = new ArrayList<>();
-        List<FixedAssetRequests.AssetCreate> rows = new ArrayList<>();
-        Set<String> codes = new java.util.HashSet<>();
         Map<String, CategoryRecord> byCategory = assets.listCategories(ledgerId).stream()
                 .collect(Collectors.toMap(CategoryRecord::code, item -> item, (a, b) -> a));
-        DataFormatter formatter = new DataFormatter();
-        try (var input = file.getInputStream(); XSSFWorkbook workbook = new XSSFWorkbook(input)) {
-            var sheet = workbook.getSheetAt(0);
-            if (sheet.getLastRowNum() > 10000) throw problem(413, "FIXED_ASSET_IMPORT_TOO_MANY_ROWS", "Too many rows", "An import may contain at most 10,000 rows");
-            for (int rowIndex = 1; rowIndex <= sheet.getLastRowNum(); rowIndex++) {
-                Row row = sheet.getRow(rowIndex);
-                if (row == null || row.getCell(0) == null || formatter.formatCellValue(row.getCell(0)).isBlank()) continue;
-                int line = rowIndex + 1;
-                try {
-                    for (Cell cell : row) if (cell.getCellType() == CellType.FORMULA) throw new IllegalArgumentException("公式单元格不允许导入");
-                    String categoryCode = text(row, 0, formatter); String code = text(row, 1, formatter); String name = text(row, 2, formatter);
-                    CategoryRecord category = byCategory.get(categoryCode);
-                    if (category == null) throw new IllegalArgumentException("类别编码不存在");
-                    if (!codes.add(code) || assets.assetCodeExists(ledgerId, code)) throw new IllegalArgumentException("资产编码重复");
-                    LocalDate serviceDate = parseDate(row.getCell(4), formatter);
-                    BigDecimal quantity = decimal(row, 3, formatter, "数量"); BigDecimal cost = decimal(row, 5, formatter, "原值");
-                    BigDecimal inputTax = decimal(row, 6, formatter, "进项税额"); int life = decimal(row, 7, formatter, "使用期限").intValueExact();
-                    BigDecimal residualRate = decimal(row, 8, formatter, "残值率"); BigDecimal opening = decimal(row, 9, formatter, "期初累计折旧");
-                    int openingMonths = decimal(row, 10, formatter, "期初已折旧月数").intValueExact(); BigDecimal impairment = decimal(row, 11, formatter, "期初减值");
-                    rows.add(new FixedAssetRequests.AssetCreate(category.id(), code, name, quantity, serviceDate, cost, inputTax, life,
-                            residualRate, opening, openingMonths, impairment, null, null, null, null, null, null, null, null, null,
-                            textOrNull(row, 12, formatter)));
-                } catch (Exception exception) { errors.add("第" + line + "行：" + exception.getMessage()); }
-            }
+        FixedAssetImportWorkbookParser.ParsedWorkbook parsed;
+        try {
+            parsed = importWorkbookParser.parse(file.getInputStream(), byCategory,
+                    code -> assets.assetCodeExists(ledgerId, code));
         } catch (IOException exception) {
             throw problem(422, "FIXED_ASSET_IMPORT_INVALID", "Invalid import file", "Only a readable .xlsx file is accepted");
         }
-        if (!errors.isEmpty()) return new FixedAssetResponses.ImportResult(rows.size() + errors.size(), errors.size(), false, errors);
-        for (FixedAssetRequests.AssetCreate row : rows) createAsset(actorId, ledgerId, row);
-        return new FixedAssetResponses.ImportResult(rows.size(), 0, true, List.of());
-    }
-
-    private String text(Row row, int index, DataFormatter formatter) {
-        String value = textOrNull(row, index, formatter);
-        if (value == null) throw new IllegalArgumentException("必填字段为空");
-        return value;
-    }
-
-    private String textOrNull(Row row, int index, DataFormatter formatter) {
-        Cell cell = row.getCell(index);
-        String value = cell == null ? null : formatter.formatCellValue(cell).trim();
-        return value == null || value.isBlank() ? null : value;
-    }
-
-    private BigDecimal decimal(Row row, int index, DataFormatter formatter, String label) {
-        String value = text(row, index, formatter);
-        try { return new BigDecimal(value.replace(",", "")); }
-        catch (NumberFormatException exception) { throw new IllegalArgumentException(label + "不是有效数字"); }
-    }
-
-    private LocalDate parseDate(Cell cell, DataFormatter formatter) {
-        if (cell == null) throw new IllegalArgumentException("启用日期为空");
-        if (DateUtil.isCellDateFormatted(cell)) return cell.getLocalDateTimeCellValue().toLocalDate();
-        try { return LocalDate.parse(formatter.formatCellValue(cell).trim()); }
-        catch (Exception exception) { throw new IllegalArgumentException("启用日期应为 YYYY-MM-DD"); }
+        if (!parsed.errors().isEmpty()) {
+            return new FixedAssetResponses.ImportResult(parsed.rows().size() + parsed.errors().size(),
+                    parsed.errors().size(), false, parsed.errors());
+        }
+        for (FixedAssetRequests.AssetCreate row : parsed.rows()) {
+            createAsset(actorId, ledgerId, row);
+        }
+        return new FixedAssetResponses.ImportResult(parsed.rows().size(), 0, true, List.of());
     }
 
     private FixedAssetResponses.DepreciationRun generateDisposalDepreciation(
@@ -829,7 +773,7 @@ public class DefaultFixedAssetService implements FixedAssetService, FixedAssetDi
                     "FIXED_ASSET_DEPRECIATION", runId);
         } else {
             VoucherResponses.Voucher currentVoucher = vouchers.find(actorId, ledgerId, replacingVoucherId);
-            voucher = vouchers.replaceGenerated(actorId, ledgerId, replacingVoucherId,
+            voucher = generatedVouchers.replaceGenerated(actorId, ledgerId, replacingVoucherId,
                     new VoucherRequests.Update(expectedVoucherVersion, period.id(), period.endDate(),
                             currentVoucher.voucherType(), currentVoucher.voucherNumber(), "计提固定资产折旧", voucherLines),
                     "FIXED_ASSET_DEPRECIATION", expectedSourceId, runId);
@@ -861,7 +805,7 @@ public class DefaultFixedAssetService implements FixedAssetService, FixedAssetDi
     private VoucherResponses.Voucher createVoucher(UUID actorId, UUID ledgerId, LedgerResponses.Period period,
                                                    String number, String summary, List<VoucherRequests.Line> lines,
                                                    String sourceType, UUID sourceId) {
-        return vouchers.createGenerated(actorId, ledgerId,
+        return generatedVouchers.createGenerated(actorId, ledgerId,
                 new VoucherRequests.Create(period.id(), period.endDate(), "记", number, summary, lines),
                 "fixed-asset:" + ledgerId + ":" + number, sourceType, sourceId);
     }
