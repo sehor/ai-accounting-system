@@ -32,12 +32,15 @@ import org.apache.poi.ss.usermodel.Row;
 import org.apache.poi.ss.usermodel.Sheet;
 import org.apache.poi.ss.usermodel.Workbook;
 import org.apache.poi.ss.usermodel.WorkbookFactory;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 @Service
 public class KingdeeExchange {
 
+    private static final Logger LOGGER = LoggerFactory.getLogger(KingdeeExchange.class);
     private static final long MAX_FILE_SIZE = 10 * 1024 * 1024;
     private static final List<String> HEADERS = List.of(
             "日期", "凭证字", "凭证号", "附件数", "分录序号", "摘要", "科目代码", "科目名称",
@@ -55,7 +58,6 @@ public class KingdeeExchange {
         this.vouchers = vouchers;
     }
 
-    @Transactional
     public ImportResult importKingdee(UUID actorId, UUID ledgerId, String idempotencyKey,
                                       long fileSize, InputStream input) {
         if (fileSize <= 0 || fileSize > MAX_FILE_SIZE) {
@@ -66,14 +68,27 @@ public class KingdeeExchange {
             throw problem(400, "IDEMPOTENCY_KEY_INVALID", "Invalid idempotency key",
                     "The idempotency key must not exceed 120 characters");
         }
-        ParsedWorkbook parsed = parse(ledgerId, input);
+        // Parse Excel outside any database transaction or ledger write lock.
+        long startNanos = System.nanoTime();
+        RawParsedWorkbook raw = parseWorkbook(input);
+        long parsedNanos = System.nanoTime();
+        List<VoucherRequests.Create> requests = resolveRequests(ledgerId, raw);
+        long resolvedNanos = System.nanoTime();
+        String prefix = idempotencyKey == null || idempotencyKey.isBlank() ? null : idempotencyKey.trim();
+        List<VoucherService.BatchCreateItem> batchItems = new ArrayList<>(requests.size());
         int index = 0;
-        for (VoucherRequests.Create request : parsed.vouchers()) {
-            String key = idempotencyKey == null || idempotencyKey.isBlank()
-                    ? null : idempotencyKey.trim() + ":" + (++index);
-            vouchers.create(actorId, ledgerId, request, key);
+        for (VoucherRequests.Create request : requests) {
+            String key = prefix == null ? null : prefix + ":" + (++index);
+            batchItems.add(new VoucherService.BatchCreateItem(request, key));
         }
-        return new ImportResult(parsed.vouchers().size(), parsed.rowCount());
+        vouchers.createBatch(actorId, ledgerId, batchItems);
+        long finishedNanos = System.nanoTime();
+        LOGGER.info("Kingdee import completed: ledgerId={}, vouchers={}, rows={}, parseMs={}, resolveMs={}, batchWriteMs={}",
+                ledgerId, requests.size(), raw.rowCount(),
+                (parsedNanos - startNanos) / 1_000_000L,
+                (resolvedNanos - parsedNanos) / 1_000_000L,
+                (finishedNanos - resolvedNanos) / 1_000_000L);
+        return new ImportResult(requests.size(), raw.rowCount());
     }
 
     @Transactional(readOnly = true)
@@ -89,20 +104,23 @@ public class KingdeeExchange {
     @Transactional(readOnly = true)
     public byte[] exportKingdee(UUID actorId, UUID ledgerId, boolean mergeEntries,
                                 LocalDate startDate, LocalDate endDate) {
+        return exportKingdee(actorId, ledgerId, mergeEntries, startDate, endDate, null);
+    }
+
+    @Transactional(readOnly = true)
+    public byte[] exportSelectedKingdee(UUID actorId, UUID ledgerId, boolean mergeEntries, List<UUID> voucherIds) {
+        return exportKingdee(actorId, ledgerId, mergeEntries, null, null, voucherIds);
+    }
+
+    private byte[] exportKingdee(UUID actorId, UUID ledgerId, boolean mergeEntries,
+                                 LocalDate startDate, LocalDate endDate, List<UUID> voucherIds) {
         Map<UUID, LedgerResponses.Account> accounts = ledgers.listAccounts(actorId, ledgerId).stream()
                 .collect(Collectors.toMap(LedgerResponses.Account::id, account -> account));
-        List<VoucherResponses.Voucher> all = new ArrayList<>();
-        VoucherRequests.Search range = startDate == null && endDate == null
-                ? null : new VoucherRequests.Search(null, startDate, endDate, null);
-        for (int offset = 0; ; offset += 500) {
-            List<VoucherResponses.Voucher> page = range == null
-                    ? vouchers.list(actorId, ledgerId, 500, offset)
-                    : vouchers.list(actorId, ledgerId, range, 500, offset);
-            all.addAll(page);
-            if (page.size() < 500) {
-                break;
-            }
-        }
+        List<VoucherResponses.Voucher> all = voucherIds == null
+                ? listVouchersForExport(actorId, ledgerId, startDate, endDate)
+                : voucherIds.stream().distinct()
+                        .map(voucherId -> vouchers.find(actorId, ledgerId, voucherId))
+                        .collect(Collectors.toCollection(ArrayList::new));
         all.sort(Comparator.comparing(VoucherResponses.Voucher::voucherDate)
                 .thenComparing(VoucherResponses.Voucher::voucherType)
                 .thenComparing(VoucherResponses.Voucher::voucherNumber));
@@ -156,6 +174,22 @@ public class KingdeeExchange {
         } catch (Exception exception) {
             throw problem(500, "KINGDEE_EXPORT_FAILED", "Kingdee export failed",
                     "The Kingdee workbook could not be generated");
+        }
+    }
+
+    private List<VoucherResponses.Voucher> listVouchersForExport(UUID actorId, UUID ledgerId,
+                                                               LocalDate startDate, LocalDate endDate) {
+        List<VoucherResponses.Voucher> all = new ArrayList<>();
+        VoucherRequests.Search range = startDate == null && endDate == null
+                ? null : new VoucherRequests.Search(null, startDate, endDate, null);
+        for (int offset = 0; ; offset += 500) {
+            List<VoucherResponses.Voucher> page = range == null
+                    ? vouchers.list(actorId, ledgerId, 500, offset)
+                    : vouchers.list(actorId, ledgerId, range, 500, offset);
+            all.addAll(page);
+            if (page.size() < 500) {
+                return all;
+            }
         }
     }
 
@@ -355,13 +389,13 @@ public class KingdeeExchange {
         }
     }
 
-    private ParsedWorkbook parse(UUID ledgerId, InputStream input) {
+    private RawParsedWorkbook parseWorkbook(InputStream input) {
         try (Workbook workbook = WorkbookFactory.create(input)) {
             Sheet sheet = workbook.getSheet("AccountEntries");
             if (sheet == null) {
                 for (Sheet candidate : workbook) {
                     if (matchesHeader(candidate.getRow(2), NATIVE_HEADERS)) {
-                        return parseNative(ledgerId, candidate);
+                        return parseNative(candidate);
                     }
                 }
                 throw invalid("Missing AccountEntries or native voucher-list worksheet");
@@ -374,16 +408,14 @@ public class KingdeeExchange {
                 if (row == null || blank(row)) {
                     continue;
                 }
-                ImportedLine line = parseLine(ledgerId, row, index + 1);
+                ImportedLine line = parseLine(row, index + 1);
                 grouped.computeIfAbsent(line.key(), ignored -> new ArrayList<>()).add(line);
                 rowCount++;
             }
             if (rowCount == 0) {
                 throw invalid("The workbook contains no entry rows");
             }
-            List<VoucherRequests.Create> requests = grouped.entrySet().stream()
-                    .map(entry -> request(ledgerId, entry.getKey(), entry.getValue())).toList();
-            return new ParsedWorkbook(requests, rowCount);
+            return validateGroups(grouped, rowCount);
         } catch (ApiProblemException exception) {
             throw exception;
         } catch (Exception exception) {
@@ -391,7 +423,7 @@ public class KingdeeExchange {
         }
     }
 
-    private ParsedWorkbook parseNative(UUID ledgerId, Sheet sheet) {
+    private RawParsedWorkbook parseNative(Sheet sheet) {
         Map<VoucherKey, List<ImportedLine>> grouped = new LinkedHashMap<>();
         VoucherKey current = null;
         int rowCount = 0;
@@ -416,20 +448,17 @@ public class KingdeeExchange {
             if (current == null) {
                 throw nativeRowProblem(index + 1, "日期/凭证字号", "is missing");
             }
-            ImportedLine line = parseNativeLine(ledgerId, current, row, index + 1, rowCount + 1);
+            ImportedLine line = parseNativeLine(current, row, index + 1, rowCount + 1);
             grouped.computeIfAbsent(current, ignored -> new ArrayList<>()).add(line);
             rowCount++;
         }
         if (rowCount == 0) {
             throw invalid("The workbook contains no voucher rows");
         }
-        List<VoucherRequests.Create> requests = grouped.entrySet().stream()
-                .map(entry -> request(ledgerId, entry.getKey(), entry.getValue())).toList();
-        return new ParsedWorkbook(requests, rowCount);
+        return validateGroups(grouped, rowCount);
     }
 
-    private ImportedLine parseNativeLine(
-            UUID ledgerId, VoucherKey key, Row row, int rowNumber, int lineNumber) {
+    private ImportedLine parseNativeLine(VoucherKey key, Row row, int rowNumber, int lineNumber) {
         BigDecimal debit = nativeDecimal(row, 4, rowNumber);
         BigDecimal credit = nativeDecimal(row, 5, rowNumber);
         boolean hasDebit = debit != null && debit.signum() != 0;
@@ -444,7 +473,7 @@ public class KingdeeExchange {
         if (account.isBlank() || !code.matches("\\d+")) {
             throw nativeRowProblem(rowNumber, "科目", "must start with a numeric account code");
         }
-        return new ImportedLine(key, lineNumber, ledgers.accountId(ledgerId, code), side, "CNY",
+        return new ImportedLine(key, lineNumber, code, side, "CNY",
                 amount, BigDecimal.ONE, nativeText(row, 2, rowNumber), amount);
     }
 
@@ -467,7 +496,7 @@ public class KingdeeExchange {
         return text(row, column);
     }
 
-    private ImportedLine parseLine(UUID ledgerId, Row row, int rowNumber) {
+    private ImportedLine parseLine(Row row, int rowNumber) {
         BigDecimal attachments = decimal(row, 3, false, rowNumber);
         if (attachments != null && attachments.signum() != 0) {
             throw unsupported(rowNumber, "附件数");
@@ -512,26 +541,51 @@ public class KingdeeExchange {
             throw rowProblem(rowNumber, "币别", "must be a three-letter currency code");
         }
         return new ImportedLine(new VoucherKey(date, type, number), lineNumber,
-                ledgers.accountId(ledgerId, required(row, 6, rowNumber)), side, currency,
+                required(row, 6, rowNumber), side, currency,
                 original, rate, text(row, 5), baseAmount);
     }
 
-    private VoucherRequests.Create request(UUID ledgerId, VoucherKey key, List<ImportedLine> imported) {
-        imported.sort(Comparator.comparingInt(ImportedLine::lineNumber));
-        if (imported.stream().map(ImportedLine::lineNumber).distinct().count() != imported.size()) {
-            throw invalid("Voucher " + key.number() + " contains duplicate entry numbers");
+    private RawParsedWorkbook validateGroups(Map<VoucherKey, List<ImportedLine>> grouped, int rowCount) {
+        List<RawVoucherGroup> vouchers = new ArrayList<>(grouped.size());
+        for (Map.Entry<VoucherKey, List<ImportedLine>> entry : grouped.entrySet()) {
+            VoucherKey key = entry.getKey();
+            List<ImportedLine> imported = entry.getValue();
+            imported.sort(Comparator.comparingInt(ImportedLine::lineNumber));
+            if (imported.stream().map(ImportedLine::lineNumber).distinct().count() != imported.size()) {
+                throw invalid("Voucher " + key.number() + " contains duplicate entry numbers");
+            }
+            BigDecimal debit = total(imported, "DEBIT");
+            BigDecimal credit = total(imported, "CREDIT");
+            if (debit.setScale(2, RoundingMode.HALF_UP).compareTo(
+                    credit.setScale(2, RoundingMode.HALF_UP)) != 0) {
+                throw invalid("Voucher " + key.number() + " is not balanced");
+            }
+            vouchers.add(new RawVoucherGroup(key, List.copyOf(imported)));
         }
-        BigDecimal debit = total(imported, "DEBIT");
-        BigDecimal credit = total(imported, "CREDIT");
-        if (debit.setScale(2, RoundingMode.HALF_UP).compareTo(
-                credit.setScale(2, RoundingMode.HALF_UP)) != 0) {
-            throw invalid("Voucher " + key.number() + " is not balanced");
+        return new RawParsedWorkbook(List.copyOf(vouchers), rowCount);
+    }
+
+    private List<VoucherRequests.Create> resolveRequests(UUID ledgerId, RawParsedWorkbook raw) {
+        Map<String, UUID> accountIdsByCode = new LinkedHashMap<>();
+        Map<String, UUID> periodIdsByCode = new LinkedHashMap<>();
+        List<VoucherRequests.Create> requests = new ArrayList<>(raw.vouchers().size());
+        for (RawVoucherGroup group : raw.vouchers()) {
+            VoucherKey key = group.key();
+            UUID periodId = periodIdsByCode.computeIfAbsent(
+                    YearMonth.from(key.date()).toString(),
+                    periodCode -> ledgers.periodId(ledgerId, periodCode));
+            List<VoucherRequests.Line> lines = group.lines().stream().map(line -> {
+                UUID accountId = accountIdsByCode.computeIfAbsent(
+                        line.accountCode(),
+                        code -> ledgers.accountId(ledgerId, code));
+                return new VoucherRequests.Line(
+                        accountId, line.side(), line.currency(), line.originalAmount(),
+                        line.exchangeRate(), line.summary());
+            }).toList();
+            requests.add(new VoucherRequests.Create(
+                    periodId, key.date(), key.type(), key.number(), group.lines().getFirst().summary(), lines));
         }
-        List<VoucherRequests.Line> lines = imported.stream().map(line -> new VoucherRequests.Line(
-                line.accountId(), line.side(), line.currency(), line.originalAmount(),
-                line.exchangeRate(), line.summary())).toList();
-        return new VoucherRequests.Create(ledgers.periodId(ledgerId, YearMonth.from(key.date()).toString()),
-                key.date(), key.type(), key.number(), imported.getFirst().summary(), lines);
+        return requests;
     }
 
     private BigDecimal total(List<ImportedLine> lines, String side) {
@@ -699,13 +753,16 @@ public class KingdeeExchange {
     public record ImportResult(int voucherCount, int rowCount) {
     }
 
-    private record ParsedWorkbook(List<VoucherRequests.Create> vouchers, int rowCount) {
+    private record RawParsedWorkbook(List<RawVoucherGroup> vouchers, int rowCount) {
+    }
+
+    private record RawVoucherGroup(VoucherKey key, List<ImportedLine> lines) {
     }
 
     private record VoucherKey(LocalDate date, String type, String number) {
     }
 
-    private record ImportedLine(VoucherKey key, int lineNumber, UUID accountId, String side, String currency,
+    private record ImportedLine(VoucherKey key, int lineNumber, String accountCode, String side, String currency,
                                 BigDecimal originalAmount, BigDecimal exchangeRate, String summary,
                                 BigDecimal baseAmount) {
     }

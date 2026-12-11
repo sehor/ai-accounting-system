@@ -75,8 +75,10 @@ public class JdbcLedgerRepository implements LedgerRepository {
                 values (?, ?, ?, ?, ?)
                 """, periodId, ledgerId, periodCode, startDate, endDate);
         Long watermark = jdbc.queryForObject("""
-                select coalesce(max(id), 0) from balance_projection_event where ledger_id = ?
-                """, Long.class, ledgerId);
+                select greatest(
+                    (select coalesce(max(id), 0) from balance_projection_event where ledger_id = ?),
+                    (select coalesce(max(last_enqueued_event_id), 0) from balance_projection_state where ledger_id = ?))
+                """, Long.class, ledgerId, ledgerId);
         jdbc.update("""
                 insert into balance_projection_state (
                     ledger_id, period_id, last_enqueued_event_id, last_applied_event_id,

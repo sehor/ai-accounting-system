@@ -144,9 +144,10 @@ public class JdbcBalanceRebuildRepository implements BalanceRebuildRepository {
         total = jdbc.queryForObject("select count(*) from accounting_period where ledger_id = ? and period_code >= ?",
                 Integer.class, job.ledgerId(), actualFrom);
         Long watermark = jdbc.queryForObject("""
-                select coalesce(max(id), 0) from balance_projection_event
-                where ledger_id = ?
-                """, Long.class, job.ledgerId());
+                select greatest(
+                    (select coalesce(max(id), 0) from balance_projection_event where ledger_id = ?),
+                    (select coalesce(max(last_enqueued_event_id), 0) from balance_projection_state where ledger_id = ?))
+                """, Long.class, job.ledgerId(), job.ledgerId());
         jdbc.update("""
                 insert into balance_projection_state (ledger_id, period_id, last_enqueued_event_id,
                     last_applied_event_id, projected_at, status)

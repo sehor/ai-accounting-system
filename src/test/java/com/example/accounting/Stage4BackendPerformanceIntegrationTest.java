@@ -205,15 +205,14 @@ class Stage4BackendPerformanceIntegrationTest {
                 new VoucherRequests.Line(receivable, "DEBIT", "CNY", BigDecimal.TEN, BigDecimal.ONE, "dimension",
                         null, null, null, List.of(new VoucherRequests.Dimension(customer.id(), customerA.id()))),
                 line(capital, "CREDIT", BigDecimal.TEN, "dimension"))));
-        Long enqueued = jdbc.queryForObject("""
-                select last_enqueued_event_id from balance_projection_state
-                where ledger_id = ? and period_id = ?
-                """, Long.class, ledger, january);
-        assertThat(enqueued).isNotNull();
+        long enqueued = event(ledger, january, UUID.randomUUID());
+        jdbc.update("delete from account_period_balance where ledger_id = ?", ledger);
+        jdbc.update("delete from dimension_period_balance where ledger_id = ?", ledger);
         jdbc.update("""
-                update balance_projection_state set last_enqueued_at = now() - interval '200 days'
-                where ledger_id = ? and period_id = ?
-                """, ledger, january);
+                update balance_projection_state
+                set last_enqueued_event_id = ?, last_enqueued_at = now() - interval '200 days'
+                where ledger_id = ?
+                """, enqueued, ledger);
         jdbc.execute("""
                 create function stage4_reject_dimension_balance() returns trigger language plpgsql as $$
                 begin raise exception 'stage4 dimension rebuild failure'; end $$
@@ -506,13 +505,13 @@ class Stage4BackendPerformanceIntegrationTest {
         for (int month = 1; month <= 5; month++) { String code = "2026-0" + month; vouchers.create(actor, ledger,
                 new VoucherRequests.Create(period(ledger, code), LocalDate.of(2026, month, 10), "GENERAL", "p" + month,
                         "projection benchmark", projectionLines(debit, credit, month, pairs))); }
-        jdbc.update("update balance_projection_state set last_enqueued_at = now() - (? * interval '1 day')"
-                + " where ledger_id=? and period_id in (select id from accounting_period where ledger_id=? and period_code between '2026-01' and '2026-05')", ageDays, ledger, ledger);
+        long pending = event(ledger, period(ledger, "2026-01"), UUID.randomUUID());
         jdbc.update("""
-                update balance_projection_state set last_applied_event_id = last_enqueued_event_id
+                update balance_projection_state
+                set last_enqueued_event_id = ?, last_enqueued_at = now() - (? * interval '1 day')
                 where ledger_id = ? and period_id in (
-                    select id from accounting_period where ledger_id = ? and period_code > '2026-05')
-                """, ledger, ledger);
+                    select id from accounting_period where ledger_id = ? and period_code between '2026-01' and '2026-05')
+                """, pending, ageDays, ledger, ledger);
         return ledger;
     }
 

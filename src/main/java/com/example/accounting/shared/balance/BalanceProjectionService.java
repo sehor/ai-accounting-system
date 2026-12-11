@@ -3,6 +3,7 @@ package com.example.accounting.shared.balance;
 import java.math.BigDecimal;
 import java.time.OffsetDateTime;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 
 /** Shared boundary used by accounting write flows and reporting projection adapters. */
@@ -11,7 +12,14 @@ public interface BalanceProjectionService {
     /** Enqueues a full initialization in the caller's restore transaction, including closed periods. */
     void initializeRestoredLedger(UUID ledgerId, UUID actorId);
 
-    void publishVoucher(VoucherEvent event);
+    /** Fails unless the ledger has no active rebuild job and every period projection is ready. */
+    void requireReadyForVoucherWrite(UUID ledgerId);
+
+    /** Recomputes affected balances in the caller's voucher transaction. */
+    void applyVoucher(VoucherEvent event);
+
+    /** Recomputes affected balances once for a batch of vouchers in the caller's transaction. */
+    void applyVoucherBatch(UUID ledgerId, Map<UUID, List<ScopeKey>> scopesByPeriod);
 
     void publishOpeningBalances(OpeningBalanceEvent event);
 

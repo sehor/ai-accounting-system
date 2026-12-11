@@ -72,6 +72,71 @@ class AccountManagementIntegrationTest {
     }
 
     @Test
+    void deletesAccountOnlyAfterItsProjectionScopesAreAppliedThroughTheLastPeriod() {
+        UUID owner = UUID.randomUUID();
+        UUID ledgerId = ledgers.create(user(owner), new LedgerRequests.Create(
+                "account-projection-scope", "SME", "2011-17", "CNY", LocalDate.of(2026, 1, 1), false)).id();
+        LedgerResponses.Account bank = ledgers.listAccounts(owner, ledgerId).stream()
+                .filter(account -> account.code().equals("1002")).findFirst().orElseThrow();
+        LedgerResponses.Account child = ledgers.createAccount(owner, ledgerId,
+                new LedgerRequests.AccountCreate("100201", "Projection scope", "CURRENT_ASSET", "DEBIT",
+                        bank.id(), false, null, false, null, List.of()));
+        ledgers.extendPeriods(owner, ledgerId, new LedgerRequests.PeriodExtension("2027-01"));
+        var periods = ledgers.listPeriods(owner, ledgerId);
+        UUID firstPeriod = periods.getFirst().id();
+        UUID lastPeriod = periods.getLast().id();
+        assertThat(lastPeriod).isNotEqualTo(firstPeriod);
+        UUID combinationId = UUID.randomUUID();
+        jdbc.update("""
+                insert into dimension_combination (id, ledger_id, kind, canonical_key, dimension_key)
+                values (?, ?, 'STRUCTURED', 'v1;', md5('v1;'))
+                """, combinationId, ledgerId);
+        long appliedEvent = insertLocalProjectionEvent(ledgerId, firstPeriod);
+        long pendingEvent = insertLocalProjectionEvent(ledgerId, firstPeriod);
+        for (long eventId : List.of(appliedEvent, pendingEvent)) {
+            jdbc.update("""
+                    insert into balance_projection_event_scope
+                        (event_id, ledger_id, account_id, dimension_combination_id, currency)
+                    values (?, ?, ?, ?, 'CNY'), (?, ?, ?, ?, 'CNY')
+                    """, eventId, ledgerId, child.id(), combinationId, eventId, ledgerId, bank.id(), combinationId);
+        }
+        jdbc.update("""
+                update balance_projection_state
+                set last_enqueued_event_id = ?,
+                    last_applied_event_id = case when period_id = ? then ? else ? end,
+                    next_attempt_at = now() + interval '1 hour'
+                where ledger_id = ?
+                """, pendingEvent, lastPeriod, appliedEvent, pendingEvent, ledgerId);
+
+        assertProblem("ACCOUNT_BALANCE_PROJECTION_PENDING",
+                () -> ledgers.deleteAccount(owner, ledgerId, child.id(), child.version()));
+        assertThat(jdbc.queryForList("""
+                select event_id from balance_projection_event_scope where ledger_id = ? and account_id = ?
+                """, Long.class, ledgerId, child.id())).containsExactlyInAnyOrder(appliedEvent, pendingEvent);
+
+        jdbc.update("""
+                update balance_projection_state set last_applied_event_id = last_enqueued_event_id
+                where ledger_id = ? and period_id = ?
+                """, ledgerId, lastPeriod);
+        ledgers.deleteAccount(owner, ledgerId, child.id(), child.version());
+
+        assertThat(ledgers.listAccounts(owner, ledgerId)).noneMatch(account -> account.id().equals(child.id()));
+        assertThat(jdbc.queryForList("""
+                select scope.account_id from balance_projection_event_scope scope
+                join balance_projection_event event on event.id = scope.event_id
+                where scope.ledger_id = ?
+                """, UUID.class, ledgerId)).containsExactly(bank.id(), bank.id());
+    }
+
+    private long insertLocalProjectionEvent(UUID ledgerId, UUID periodId) {
+        return jdbc.queryForObject("""
+                insert into balance_projection_event
+                    (ledger_id, period_id, aggregate_type, aggregate_id, aggregate_version, event_type, scope_mode)
+                values (?, ?, 'VOUCHER', ?, 1, 'UPDATE', 'LOCAL') returning id
+                """, Long.class, ledgerId, periodId, UUID.randomUUID());
+    }
+
+    @Test
     void generatesNextChildAccountCodeAndRetrievesCodeRule() {
         UUID owner = UUID.randomUUID();
         UUID ledgerId = ledgers.create(user(owner), new LedgerRequests.Create(

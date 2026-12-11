@@ -56,6 +56,28 @@ class DataExchangeServiceTest {
     }
 
     @Test
+    void exportsOnlySelectedVouchersEvenWhenAnotherVoucherSharesTheDate() throws Exception {
+        UUID actorId = UUID.randomUUID();
+        UUID ledgerId = UUID.randomUUID();
+        UUID accountId = UUID.randomUUID();
+        LocalDate date = LocalDate.of(2026, 6, 5);
+        var selected = voucher(ledgerId, date, "1", "选中的凭证", line(accountId, 1, "DEBIT"));
+        var other = voucher(ledgerId, date, "2", "未选中的凭证", line(accountId, 1, "DEBIT"));
+        when(ledgers.listAccounts(actorId, ledgerId))
+                .thenReturn(List.of(account(accountId, ledgerId, "1002", "银行存款", null, 1)));
+        when(vouchers.find(actorId, ledgerId, selected.id())).thenReturn(selected);
+        when(vouchers.list(actorId, ledgerId, 500, 0)).thenReturn(List.of(selected, other));
+
+        byte[] output = service.exportSelectedKingdee(actorId, ledgerId, false, List.of(selected.id(), selected.id()));
+
+        try (var workbook = WorkbookFactory.create(new ByteArrayInputStream(output))) {
+            var sheet = workbook.getSheet("AccountEntries");
+            assertThat(sheet.getLastRowNum()).isEqualTo(1);
+            assertThat(new DataFormatter().formatCellValue(sheet.getRow(1).getCell(2))).isEqualTo("1");
+        }
+    }
+
+    @Test
     void importsANativeKingdeeVoucherListWithoutChangingNegativeAmountSides() throws Exception {
         UUID actorId = UUID.randomUUID();
         UUID ledgerId = UUID.randomUUID();
@@ -94,13 +116,18 @@ class DataExchangeServiceTest {
                 actorId, ledgerId, "native", workbook.length, new ByteArrayInputStream(workbook));
 
         assertThat(result).isEqualTo(new KingdeeExchange.ImportResult(1, 3));
-        ArgumentCaptor<VoucherRequests.Create> request = ArgumentCaptor.forClass(VoucherRequests.Create.class);
-        verify(vouchers).create(eq(actorId), eq(ledgerId), request.capture(), eq("native:1"));
-        assertThat(request.getValue().voucherType()).isEqualTo("记");
-        assertThat(request.getValue().voucherNumber()).isEqualTo("9");
-        assertThat(request.getValue().lines()).extracting(VoucherRequests.Line::side)
+        @SuppressWarnings("unchecked")
+        ArgumentCaptor<List<VoucherService.BatchCreateItem>> itemsCaptor = ArgumentCaptor.forClass(List.class);
+        verify(vouchers).createBatch(eq(actorId), eq(ledgerId), itemsCaptor.capture());
+        assertThat(itemsCaptor.getValue()).hasSize(1);
+        VoucherService.BatchCreateItem item = itemsCaptor.getValue().getFirst();
+        assertThat(item.idempotencyKey()).isEqualTo("native:1");
+        VoucherRequests.Create request = item.request();
+        assertThat(request.voucherType()).isEqualTo("记");
+        assertThat(request.voucherNumber()).isEqualTo("9");
+        assertThat(request.lines()).extracting(VoucherRequests.Line::side)
                 .containsExactly("DEBIT", "CREDIT", "CREDIT");
-        assertThat(request.getValue().lines()).extracting(VoucherRequests.Line::originalAmount)
+        assertThat(request.lines()).extracting(VoucherRequests.Line::originalAmount)
                 .containsExactly(new BigDecimal("100"), new BigDecimal("150"), new BigDecimal("-50"));
     }
 
@@ -120,9 +147,13 @@ class DataExchangeServiceTest {
         }
 
         assertThat(result).isEqualTo(new KingdeeExchange.ImportResult(12, 29));
-        ArgumentCaptor<VoucherRequests.Create> requests = ArgumentCaptor.forClass(VoucherRequests.Create.class);
-        verify(vouchers, times(12)).create(eq(actorId), eq(ledgerId), requests.capture(), any());
-        VoucherRequests.Create first = requests.getAllValues().getFirst();
+        @SuppressWarnings("unchecked")
+        ArgumentCaptor<List<VoucherService.BatchCreateItem>> itemsCaptor = ArgumentCaptor.forClass(List.class);
+        verify(vouchers).createBatch(eq(actorId), eq(ledgerId), itemsCaptor.capture());
+        verify(ledgers, times(1)).periodId(ledgerId, "2026-06");
+        assertThat(itemsCaptor.getValue()).hasSize(12);
+        assertThat(itemsCaptor.getValue().getFirst().idempotencyKey()).isEqualTo("upload-1:1");
+        VoucherRequests.Create first = itemsCaptor.getValue().getFirst().request();
         assertThat(first.voucherDate()).isEqualTo(LocalDate.of(2026, 6, 1));
         assertThat(first.voucherType()).isEqualTo("记");
         assertThat(first.voucherNumber()).isEqualTo("504");

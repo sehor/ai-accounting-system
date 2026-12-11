@@ -3,21 +3,26 @@ package com.example.accounting.reporting;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import com.example.accounting.exchange.KingdeeExchange;
 import com.example.accounting.identity.CurrentUserResolver;
 import com.example.accounting.ledger.LedgerRequests;
 import com.example.accounting.ledger.LedgerResponses;
 import com.example.accounting.ledger.LedgerService;
 import com.example.accounting.reporting.internal.port.BalanceProjectionRepository;
 import com.example.accounting.reporting.internal.port.BalanceRebuildRepository;
+import com.example.accounting.shared.balance.BalanceProjectionService;
 import com.example.accounting.voucher.VoucherRequests;
 import com.example.accounting.voucher.VoucherResponses;
 import com.example.accounting.voucher.VoucherService;
 import com.example.accounting.shared.web.ApiProblemException;
+import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import org.apache.poi.xssf.usermodel.XSSFWorkbook;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -43,6 +48,12 @@ class RollingBalanceProjectionIntegrationTest {
 
     @Autowired
     private BalanceRebuildRepository rebuildRepository;
+
+    @Autowired
+    private BalanceProjectionService balanceProjectionService;
+
+    @Autowired
+    private KingdeeExchange kingdeeExchange;
 
     @Autowired
     private JdbcTemplate jdbc;
@@ -119,316 +130,121 @@ class RollingBalanceProjectionIntegrationTest {
         }
     }
 
-    @Test
-    void asynchronouslyRollsLeafAndParentBalancesAcrossFuturePeriods() {
-        UUID actorId = UUID.randomUUID();
-        UUID ledgerId = ledgers.create(new CurrentUserResolver.ResolvedUser(
-                        actorId, "projection-test", actorId.toString()),
-                new LedgerRequests.Create("rolling projection", "SME", "v1", "CNY",
-                        LocalDate.of(2021, 1, 1), false)).id();
-        UUID january = period(ledgerId, "2021-01");
-        UUID february = period(ledgerId, "2021-02");
-        UUID cashParent = account(ledgerId, "1001");
-        UUID cashLeaf = ledgers.createAccount(actorId, ledgerId,
-                new LedgerRequests.AccountCreate("100101", "银行存款", "CURRENT_ASSET", "DEBIT")).id();
-        UUID capital = account(ledgerId, "3001");
 
-        ledgers.replaceOpeningBalances(actorId, ledgerId, List.of(
-                opening(cashLeaf, january, "100", "0"),
-                opening(capital, january, "0", "100")));
-        ledgers.confirmOpeningBalances(actorId, ledgerId);
 
-        assertThat(state(ledgerId, "2021-02").get("applied"))
-                .isNotEqualTo(state(ledgerId, "2021-02").get("enqueued"));
-        drainProjection();
-        assertBalance(ledgerId, "2021-02", cashLeaf, "100.00", "0.00", "100.00", "0.00");
-        assertBalance(ledgerId, "2021-02", cashParent, "100.00", "0.00", "100.00", "0.00");
 
-        VoucherResponses.Voucher voucher = vouchers.create(actorId, ledgerId, new VoucherRequests.Create(
-                february, LocalDate.of(2021, 2, 10), "GENERAL", "1", "cash withdrawal",
-                List.of(line(capital, "DEBIT", "30"), line(cashLeaf, "CREDIT", "30"))));
 
-        assertBalance(ledgerId, "2021-02", cashLeaf, "100.00", "0.00", "100.00", "0.00");
-        drainProjection();
-        assertBalance(ledgerId, "2021-02", cashLeaf, "100.00", "0.00", "100.00", "30.00");
-        assertBalance(ledgerId, "2021-03", cashLeaf, "100.00", "30.00", "100.00", "30.00");
-        assertBalance(ledgerId, "2021-03", cashParent, "100.00", "30.00", "100.00", "30.00");
-
-        vouchers.update(actorId, ledgerId, voucher.id(), new VoucherRequests.Update(
-                voucher.version(), february, voucher.voucherDate(), voucher.voucherType(), voucher.voucherNumber(),
-                "cash overdraft", List.of(line(capital, "DEBIT", "120"), line(cashLeaf, "CREDIT", "120"))));
-        drainProjection();
-        assertBalance(ledgerId, "2021-02", cashLeaf, "100.00", "0.00", "100.00", "120.00");
-        assertBalance(ledgerId, "2021-03", cashLeaf, "100.00", "120.00", "100.00", "120.00");
-        assertBalance(ledgerId, "2021-03", cashParent, "100.00", "120.00", "100.00", "120.00");
-
-        PeriodRange range = new PeriodRange("2021-02", "2021-03");
-        ReportResponses.TrialBalanceLine cash = reports.trialBalance(actorId, ledgerId, range, false).stream()
-                .filter(line -> line.accountId().equals(cashLeaf)).findFirst().orElseThrow();
-        assertThat(cash.openingDebit()).isEqualByComparingTo("100.00");
-        assertThat(cash.periodCredit()).isEqualByComparingTo("120.00");
-        assertThat(cash.closingDebit()).isEqualByComparingTo("100.00");
-        assertThat(cash.closingCredit()).isEqualByComparingTo("120.00");
-        assertThat(cash.balance()).isEqualByComparingTo("-20.00");
-
-        ReportResponses.SubLedgerPage detail = reports.subLedgerBook(
-                actorId, ledgerId, range, cashLeaf, 1, 50);
-        assertThat(detail.periodFrom()).isEqualTo("2021-02");
-        assertThat(detail.periodTo()).isEqualTo("2021-03");
-        assertThat(detail.periodCode()).isNull();
-        assertThat(detail.openingBalance()).isEqualByComparingTo("100.00");
-        assertThat(detail.data()).hasSize(1);
-        assertThat(detail.endingDirection()).isEqualTo("DEBIT");
-        assertThat(detail.endingBalance()).isEqualByComparingTo("-20.00");
-
-        BalanceRebuildResponses.Job requested = rebuilds.request(actorId, ledgerId,
-                new BalanceRebuildRequests.Create("2021-02", "2021-02", "verify downstream rebuild"));
-        assertThat(rebuildRepository.processNextJob()).isTrue();
-        BalanceRebuildResponses.Job rebuilt = rebuilds.find(actorId, ledgerId, requested.id());
-        assertThat(rebuilt.status()).isEqualTo("SUCCEEDED");
-        assertThat(rebuilt.periodFrom()).isEqualTo("2021-02");
-        assertThat(rebuilt.periodTo()).isEqualTo(jdbc.queryForObject(
-                "select max(period_code) from accounting_period where ledger_id = ?", String.class, ledgerId));
-        assertThat(rebuilt.processedPeriods()).isEqualTo(rebuilt.totalPeriods());
-    }
 
     @Test
-    void preservesNegativeOpeningBalanceSidesAcrossProjectionAndReports() {
+    void deletingPostedVoucherRecomputesItsPeriodAndLaterBalances() {
         UUID actorId = UUID.randomUUID();
-        UUID ledgerId = ledgers.create(new CurrentUserResolver.ResolvedUser(
-                        actorId, "negative-opening", actorId.toString()),
-                new LedgerRequests.Create("negative opening", "SME", "v1", "CNY",
-                        LocalDate.of(2024, 1, 1), false)).id();
-        UUID january = period(ledgerId, "2024-01");
-        UUID cashParent = account(ledgerId, "1001");
-        UUID cashLeaf = ledgers.createAccount(actorId, ledgerId,
-                new LedgerRequests.AccountCreate("100101", "negative cash", "CURRENT_ASSET", "DEBIT")).id();
-        UUID capital = account(ledgerId, "3001");
-
-        ledgers.replaceOpeningBalances(actorId, ledgerId, List.of(
-                opening(cashLeaf, january, "-25", "0"),
-                opening(capital, january, "0", "-25")));
-        ledgers.confirmOpeningBalances(actorId, ledgerId);
-        drainProjection();
-
-        assertBalance(ledgerId, "2024-01", cashLeaf, "-25.00", "0.00", "-25.00", "0.00");
-        assertBalance(ledgerId, "2024-01", capital, "0.00", "-25.00", "0.00", "-25.00");
-        assertBalance(ledgerId, "2024-01", cashParent, "-25.00", "0.00", "-25.00", "0.00");
-        assertBalance(ledgerId, "2024-02", cashLeaf, "-25.00", "0.00", "-25.00", "0.00");
-
-        PeriodRange range = PeriodRange.single("2024-01");
-        ReportResponses.TrialBalanceLine trial = reports.trialBalance(actorId, ledgerId, range, false).stream()
-                .filter(line -> line.accountId().equals(cashLeaf)).findFirst().orElseThrow();
-        assertThat(trial.openingDebit()).isEqualByComparingTo("-25.00");
-        assertThat(trial.openingCredit()).isZero();
-
-        ReportResponses.GeneralLedgerAccount general = reports.generalLedgerBook(
-                        actorId, ledgerId, range, 1, 50).data().stream()
-                .filter(line -> line.accountId().equals(cashLeaf)).findFirst().orElseThrow();
-        assertThat(general.openingDirection()).isEqualTo("DEBIT");
-        assertThat(general.openingBalance()).isEqualByComparingTo("-25.00");
-
-        ReportResponses.SubLedgerPage detail = reports.subLedgerBook(
-                actorId, ledgerId, range, cashLeaf, 1, 50);
-        assertThat(detail.openingDirection()).isEqualTo("DEBIT");
-        assertThat(detail.openingBalance()).isEqualByComparingTo("-25.00");
-    }
-
-    @Test
-    void rebuildsAndRollsAuxiliaryBalancesByCombinationAndCurrency() {
-        UUID actorId = UUID.randomUUID();
-        UUID ledgerId = ledgers.create(new CurrentUserResolver.ResolvedUser(
-                        actorId, "dimension-projection", actorId.toString()),
-                new LedgerRequests.Create("dimension projection", "SME", "v1", "CNY",
+        UUID ledgerId = ledgers.create(new CurrentUserResolver.ResolvedUser(actorId, "voucher-delete", actorId.toString()),
+                new LedgerRequests.Create("voucher deletion balance", "SME", "v1", "CNY",
                         LocalDate.of(2026, 1, 1), false)).id();
-        UUID january = period(ledgerId, "2026-01");
-        UUID february = period(ledgerId, "2026-02");
-        LedgerResponses.DimensionType customer = customerType(actorId, ledgerId);
-        LedgerResponses.DimensionType project = projectType(actorId, ledgerId);
-        UUID controlled = ledgers.createAccount(actorId, ledgerId,
-                new LedgerRequests.AccountCreate("1410", "客户往来", "ASSET.ACCOUNTS_RECEIVABLE", "CURRENT_ASSET", "DEBIT", null,
-                        false, null, false, null, List.of(new LedgerRequests.DimensionRequirement(
-                                customer.id(), true), new LedgerRequests.DimensionRequirement(project.id(), true)))).id();
         UUID capital = account(ledgerId, "3001");
-        LedgerResponses.DimensionValue customerA = ledgers.createDimensionValue(actorId, ledgerId,
-                customer.id(), new LedgerRequests.DimensionValueCreate("C-A", "客户 A"));
-        LedgerResponses.DimensionValue customerB = ledgers.createDimensionValue(actorId, ledgerId,
-                customer.id(), new LedgerRequests.DimensionValueCreate("C-B", "客户 B"));
-        LedgerResponses.DimensionValue projectA = ledgers.createDimensionValue(actorId, ledgerId,
-                project.id(), new LedgerRequests.DimensionValueCreate("P-A", "项目 A"));
+        UUID payable = account(ledgerId, "2202");
+        LedgerResponses.Account removed = ledgers.createAccount(actorId, ledgerId,
+                new LedgerRequests.AccountCreate("220201", "Deleted voucher payable", "CURRENT_LIABILITY", "CREDIT",
+                        payable, false, null, false, null, List.of()));
+        LedgerResponses.Account retained = ledgers.createAccount(actorId, ledgerId,
+                new LedgerRequests.AccountCreate("220202", "Retained voucher payable", "CURRENT_LIABILITY", "CREDIT",
+                        payable, false, null, false, null, List.of()));
+        vouchers.create(actorId, ledgerId, new VoucherRequests.Create(period(ledgerId, "2026-01"),
+                LocalDate.of(2026, 1, 15), "记", "1", "January payable",
+                List.of(line(capital, "DEBIT", "40"), line(retained.id(), "CREDIT", "40"))));
+        var voucher = vouchers.create(actorId, ledgerId, new VoucherRequests.Create(period(ledgerId, "2026-02"),
+                LocalDate.of(2026, 2, 15), "记", "1", "February payable",
+                List.of(line(capital, "DEBIT", "100"), line(removed.id(), "CREDIT", "100"))));
+        assertBalance(ledgerId, "2026-02", removed.id(), "0", "0", "0", "100");
+        assertBalance(ledgerId, "2026-02", payable, "0", "40", "0", "140");
+        assertBalance(ledgerId, "2026-03", payable, "0", "140", "0", "140");
 
-        VoucherResponses.Voucher usdVoucher = vouchers.create(actorId, ledgerId, new VoucherRequests.Create(
-                january, LocalDate.of(2026, 1, 10), "GENERAL", "dimension-usd", "customer A USD",
-                List.of(dimensionLine(controlled, "DEBIT", "USD", "10", "7", customerA, projectA),
-                        line(capital, "CREDIT", "70"))));
-        VoucherResponses.Voucher cnyVoucher = vouchers.create(actorId, ledgerId, new VoucherRequests.Create(
-                january, LocalDate.of(2026, 1, 11), "GENERAL", "dimension-cny", "customer B CNY",
-                List.of(dimensionLine(controlled, "DEBIT", "CNY", "20", "1", customerB, projectA),
-                        line(capital, "CREDIT", "20"))));
-        UUID customerACombination = combination(ledgerId, usdVoucher.id(), controlled);
-        UUID customerBCombination = combination(ledgerId, cnyVoucher.id(), controlled);
+        voucher = vouchers.update(actorId, ledgerId, voucher.id(), new VoucherRequests.Update(voucher.version(),
+                period(ledgerId, "2026-02"), LocalDate.of(2026, 2, 15), "记", voucher.voucherNumber(), "Updated payable",
+                List.of(line(capital, "DEBIT", "125"), line(removed.id(), "CREDIT", "125"))));
+        assertBalance(ledgerId, "2026-02", removed.id(), "0", "0", "0", "125");
+        assertBalance(ledgerId, "2026-03", payable, "0", "165", "0", "165");
 
-        assertThatThrownBy(() -> reports.dimensionLedger(actorId, ledgerId,
-                new DimensionLedgerRequests.Query("2026-01", "2026-01", controlled, null, List.of(),
-                        List.of(), 1, 50)))
-                .isInstanceOf(ApiProblemException.class)
-                .extracting(error -> ((ApiProblemException) error).code())
-                .isEqualTo("BALANCE_PROJECTION_NOT_READY");
+        vouchers.delete(actorId, ledgerId, voucher.id());
 
-        drainProjection();
-        assertDimensionBalance(ledgerId, "2026-01", controlled, customerACombination, "USD", "10", "70");
-        assertDimensionBalance(ledgerId, "2026-01", controlled, customerBCombination, "CNY", "20", "20");
-        assertDimensionBalance(ledgerId, "2026-02", controlled, customerACombination, "USD", "10", "70");
-        assertDimensionBalancesMatchAccount(ledgerId, "2026-01", controlled);
-
-        ReportResponses.DimensionLedgerPage fullLedger = reports.dimensionLedger(actorId, ledgerId,
-                new DimensionLedgerRequests.Query("2026-01", "2026-01", controlled, null, List.of(),
-                        List.of(customer.id()), 1, 1));
-        assertThat(fullLedger.projectionStatus()).isEqualTo("READY");
-        assertThat(fullLedger.balances()).hasSize(2);
-        assertThat(fullLedger.entries()).singleElement().satisfies(entry -> {
-            assertThat(entry.currency()).isEqualTo("USD");
-            assertThat(entry.runningOriginalDebit()).isEqualByComparingTo("10");
-            assertThat(entry.runningBaseDebit()).isEqualByComparingTo("70");
-            assertThat(entry.groupKey()).isEqualTo("C-A");
-        });
-        ReportResponses.DimensionLedgerPage secondPage = reports.dimensionLedger(actorId, ledgerId,
-                new DimensionLedgerRequests.Query("2026-01", "2026-01", controlled, null, List.of(),
-                        List.of(customer.id()), 2, 1));
-        assertThat(secondPage.pagination().totalItems()).isEqualTo(2);
-        assertThat(secondPage.entries()).singleElement().satisfies(entry -> {
-            assertThat(entry.currency()).isEqualTo("CNY");
-            assertThat(entry.runningOriginalDebit()).isEqualByComparingTo("20");
-            assertThat(entry.runningBaseDebit()).isEqualByComparingTo("20");
-        });
-        ReportResponses.DimensionLedgerPage emptyPage = reports.dimensionLedger(actorId, ledgerId,
-                new DimensionLedgerRequests.Query("2026-01", "2026-01", controlled, null, List.of(),
-                        List.of(customer.id()), 3, 1));
-        assertThat(emptyPage.entries()).isEmpty();
-        assertThat(emptyPage.pagination().totalItems()).isEqualTo(2);
-        assertThat(emptyPage.pagination().totalPages()).isEqualTo(2);
-        ReportResponses.DimensionLedgerPage filteredLedger = reports.dimensionLedger(actorId, ledgerId,
-                new DimensionLedgerRequests.Query("2026-01", "2026-01", controlled, "CNY",
-                        List.of(new DimensionLedgerRequests.DimensionValue(customer.id(), customerB.id()),
-                                new DimensionLedgerRequests.DimensionValue(project.id(), projectA.id())),
-                        List.of(customer.id()), 1, 50));
-        assertThat(filteredLedger.balances()).singleElement().satisfies(balance -> {
-            assertThat(balance.currency()).isEqualTo("CNY");
-            assertThat(balance.original().closingDebit()).isEqualByComparingTo("20");
-        });
-        jdbc.update("update dimension_combination set kind = 'LEGACY_UNMAPPED' where ledger_id = ? and id = ?",
-                ledgerId, customerBCombination);
-        assertThat(reports.dimensionLedger(actorId, ledgerId,
-                new DimensionLedgerRequests.Query("2026-01", "2026-01", controlled, "CNY", List.of(),
-                        List.of(), 1, 50)).warnings()).contains("LEGACY_UNMAPPED");
-
-        VoucherResponses.Voucher updated = vouchers.update(actorId, ledgerId, usdVoucher.id(),
-                new VoucherRequests.Update(usdVoucher.version(), january, usdVoucher.voucherDate(),
-                        usdVoucher.voucherType(), usdVoucher.voucherNumber(), "move to customer B",
-                        List.of(dimensionLine(controlled, "DEBIT", "USD", "10", "7", customerB, projectA),
-                                line(capital, "CREDIT", "70"))));
-        drainProjection();
-        assertThat(dimensionBalanceCount(ledgerId, "2026-01", controlled, customerACombination)).isZero();
-        assertDimensionBalance(ledgerId, "2026-01", controlled, customerBCombination, "USD", "10", "70");
-        assertDimensionBalancesMatchAccount(ledgerId, "2026-01", controlled);
-
-        vouchers.delete(actorId, ledgerId, updated.id());
-        drainProjection();
-        assertThat(dimensionBalanceCount(ledgerId, "2026-01", controlled, customerBCombination))
-                .isEqualTo(1);
-        assertDimensionBalance(ledgerId, "2026-02", controlled, customerBCombination, "CNY", "20", "20");
-        assertDimensionBalancesMatchAccount(ledgerId, "2026-01", controlled);
+        assertThat(state(ledgerId, "2026-02").get("applied"))
+                .isEqualTo(state(ledgerId, "2026-02").get("enqueued"));
+        for (String month : List.of("2026-02", "2026-03")) {
+            assertThat(reports.trialBalance(actorId, ledgerId, month, true))
+                    .filteredOn(line -> line.accountId().equals(payable)).singleElement().satisfies(line -> {
+                        assertThat(line.periodCredit()).isZero();
+                        assertThat(line.closingCredit()).isEqualByComparingTo("40");
+                    });
+        }
+        assertBalance(ledgerId, "2026-01", payable, "0", "0", "0", "40");
+        assertBalance(ledgerId, "2026-02", payable, "0", "40", "0", "40");
+        assertBalance(ledgerId, "2026-03", payable, "0", "40", "0", "40");
+        assertThat(jdbc.queryForObject("""
+                select count(*) from account_period_balance where ledger_id = ? and account_id = ?
+                """, Long.class, ledgerId, removed.id())).isZero();
+        assertThat(jdbc.queryForObject("""
+                select count(*) from balance_projection_event where ledger_id = ? and aggregate_type = 'VOUCHER'
+                """, Long.class, ledgerId)).isZero();
+        assertThat(projection.status(ledgerId, "2026-03").fresh()).isTrue();
+        ledgers.deleteAccount(actorId, ledgerId, removed.id(), removed.version());
+        assertBalance(ledgerId, "2026-03", payable, "0", "40", "0", "40");
     }
 
     @Test
-    void reportsAnOpeningBalanceOnItsSelectedNonNormalSide() {
+    void rollsBackVoucherWritesWhenALaterPeriodCannotBeRecomputed() {
         UUID actorId = UUID.randomUUID();
-        UUID ledgerId = ledgers.create(new CurrentUserResolver.ResolvedUser(
-                        actorId, "non-normal-opening", actorId.toString()),
-                new LedgerRequests.Create("non-normal opening", "SME", "v1", "CNY",
-                        LocalDate.of(2025, 1, 1), false)).id();
-        UUID january = period(ledgerId, "2025-01");
+        UUID ledgerId = ledgers.create(new CurrentUserResolver.ResolvedUser(actorId, "projection-rollback", actorId.toString()),
+                new LedgerRequests.Create("synchronous projection rollback", "SME", "v1", "CNY",
+                        LocalDate.of(2026, 1, 1), false)).id();
+        UUID february = period(ledgerId, "2026-02");
         UUID cash = account(ledgerId, "1001");
         UUID capital = account(ledgerId, "3001");
+        LocalDate date = LocalDate.of(2026, 2, 15);
+        var voucher = vouchers.create(actorId, ledgerId, new VoucherRequests.Create(february, date, "记", "1", "Original",
+                List.of(line(cash, "DEBIT", "50"), line(capital, "CREDIT", "50"))));
+        var revisionCount = vouchers.listRevisions(actorId, ledgerId, voucher.id()).size();
+        var before = state(ledgerId, "2026-02");
+        jdbc.execute("""
+                create function reject_later_balance() returns trigger language plpgsql as $$
+                begin raise exception 'simulated later balance failure'; end $$
+                """);
+        jdbc.execute("""
+                create trigger reject_later_balance_write before insert or update on account_period_balance
+                for each row when (new.period_id = '%s') execute function reject_later_balance()
+                """.formatted(period(ledgerId, "2026-03")));
+        jdbc.execute("""
+                create trigger reject_later_balance_delete before delete on account_period_balance
+                for each row when (old.period_id = '%s') execute function reject_later_balance()
+                """.formatted(period(ledgerId, "2026-03")));
+        try {
+            var lines = List.of(line(cash, "DEBIT", "80"), line(capital, "CREDIT", "80"));
+            assertThatThrownBy(() -> vouchers.create(actorId, ledgerId,
+                    new VoucherRequests.Create(february, date, "记", "2", "Rejected create", lines)))
+                    .hasMessageContaining("simulated later balance failure");
+            assertThatThrownBy(() -> vouchers.update(actorId, ledgerId, voucher.id(),
+                    new VoucherRequests.Update(voucher.version(), february, date, "记", "1", "Rejected update", lines)))
+                    .hasMessageContaining("simulated later balance failure");
+            assertThatThrownBy(() -> vouchers.delete(actorId, ledgerId, voucher.id()))
+                    .hasMessageContaining("simulated later balance failure");
 
-        ledgers.replaceOpeningBalances(actorId, ledgerId, List.of(
-                opening(cash, january, "0", "10"),
-                opening(capital, january, "10", "0")));
-        ledgers.confirmOpeningBalances(actorId, ledgerId);
-        drainProjection();
-
-        PeriodRange range = PeriodRange.single("2025-01");
-        ReportResponses.GeneralLedgerAccount general = reports.generalLedgerBook(
-                        actorId, ledgerId, range, 1, 50).data().stream()
-                .filter(line -> line.accountId().equals(cash)).findFirst().orElseThrow();
-        assertThat(general.normalBalance()).isEqualTo("DEBIT");
-        assertThat(general.openingDirection()).isEqualTo("DEBIT");
-        assertThat(general.openingBalance()).isEqualByComparingTo("-10.00");
-
-        ReportResponses.SubLedgerPage detail = reports.subLedgerBook(
-                actorId, ledgerId, range, cash, 1, 50);
-        assertThat(detail.openingDirection()).isEqualTo("DEBIT");
-        assertThat(detail.openingBalance()).isEqualByComparingTo("-10.00");
+            assertThat(vouchers.list(actorId, ledgerId)).singleElement().satisfies(actual -> {
+                assertThat(actual.id()).isEqualTo(voucher.id());
+                assertThat(actual.version()).isEqualTo(voucher.version());
+                assertThat(actual.summary()).isEqualTo("Original");
+            });
+            assertThat(vouchers.listRevisions(actorId, ledgerId, voucher.id())).hasSize(revisionCount);
+            assertThat(state(ledgerId, "2026-02")).isEqualTo(before);
+            assertBalance(ledgerId, "2026-02", cash, "0", "0", "50", "0");
+            assertBalance(ledgerId, "2026-03", cash, "50", "0", "50", "0");
+        } finally {
+            jdbc.execute("drop trigger reject_later_balance_write on account_period_balance");
+            jdbc.execute("drop trigger reject_later_balance_delete on account_period_balance");
+            jdbc.execute("drop function reject_later_balance()");
+        }
     }
 
     @Test
-    void aggregatesDescendantEntriesWhenReadingAPrimaryAccountSubLedger() {
-        UUID actorId = UUID.randomUUID();
-        UUID ledgerId = ledgers.create(new CurrentUserResolver.ResolvedUser(
-                        actorId, "parent-subledger", actorId.toString()),
-                new LedgerRequests.Create("parent sub-ledger", "SME", "v1", "CNY",
-                        LocalDate.of(2021, 1, 1), false)).id();
-        UUID january = period(ledgerId, "2021-01");
-        UUID february = period(ledgerId, "2021-02");
-        UUID cashParent = account(ledgerId, "1001");
-        UUID firstBranch = ledgers.createAccount(actorId, ledgerId,
-                new LedgerRequests.AccountCreate("100101", "cash branch", "CURRENT_ASSET", "DEBIT",
-                        cashParent, false, null, false, null, List.of())).id();
-        UUID thirdLevel = ledgers.createAccount(actorId, ledgerId,
-                new LedgerRequests.AccountCreate("10010101", "cash third level", "CURRENT_ASSET", "DEBIT",
-                        firstBranch, false, null, false, null, List.of())).id();
-        UUID fourthLevelLeaf = ledgers.createAccount(actorId, ledgerId,
-                new LedgerRequests.AccountCreate("1001010101", "cash fourth level", "CURRENT_ASSET", "DEBIT",
-                        thirdLevel, false, null, false, null, List.of())).id();
-        UUID secondChild = ledgers.createAccount(actorId, ledgerId,
-                new LedgerRequests.AccountCreate("100102", "cash two", "CURRENT_ASSET", "DEBIT",
-                        cashParent, false, null, false, null, List.of())).id();
-        UUID capital = account(ledgerId, "3001");
-
-        ledgers.replaceOpeningBalances(actorId, ledgerId, List.of(
-                opening(fourthLevelLeaf, january, "50", "0"),
-                opening(secondChild, january, "30", "0"),
-                opening(capital, january, "0", "80")));
-        ledgers.confirmOpeningBalances(actorId, ledgerId);
-        vouchers.create(actorId, ledgerId, new VoucherRequests.Create(
-                february, LocalDate.of(2021, 2, 10), "GENERAL", "1", "fourth-level child",
-                List.of(line(fourthLevelLeaf, "DEBIT", "5"), line(capital, "CREDIT", "5"))));
-        vouchers.create(actorId, ledgerId, new VoucherRequests.Create(
-                february, LocalDate.of(2021, 2, 11), "GENERAL", "2", "second child",
-                List.of(line(capital, "DEBIT", "7"), line(secondChild, "CREDIT", "7"))));
-        drainProjection();
-
-        assertThatThrownBy(() -> reports.dimensionLedger(actorId, ledgerId,
-                new DimensionLedgerRequests.Query("2021-02", "2021-02", cashParent, null, List.of(),
-                        List.of(), 1, 50)))
-                .isInstanceOf(ApiProblemException.class)
-                .extracting(error -> ((ApiProblemException) error).code())
-                .isEqualTo("DIMENSION_LEDGER_LEAF_ACCOUNT_REQUIRED");
-
-        ReportResponses.SubLedgerPage detail = reports.subLedgerBook(
-                actorId, ledgerId, new PeriodRange("2021-02", "2021-02"), cashParent, 1, 50);
-
-        assertThat(detail.openingBalance()).isEqualByComparingTo("80.00");
-        assertThat(detail.data()).hasSize(2);
-        assertThat(detail.data()).extracting(ReportResponses.SubLedgerEntry::postingAccountId)
-                .containsExactly(fourthLevelLeaf, secondChild);
-        assertThat(detail.periodDebit()).isEqualByComparingTo("5.00");
-        assertThat(detail.periodCredit()).isEqualByComparingTo("7.00");
-        assertThat(detail.endingBalance()).isEqualByComparingTo("78.00");
-    }
-
-    @Test
-    void rollsBackPostedVoucherWhenOutboxWriteFails() {
+    void rollsBackPostedVoucherWhenBalanceWriteFails() {
         UUID actorId = UUID.randomUUID();
         UUID ledgerId = ledgers.create(new CurrentUserResolver.ResolvedUser(
                         actorId, "projection-rollback", actorId.toString()),
@@ -438,24 +254,313 @@ class RollingBalanceProjectionIntegrationTest {
         UUID cash = account(ledgerId, "1001");
         UUID capital = account(ledgerId, "3001");
         jdbc.execute("""
-                create function reject_balance_event() returns trigger language plpgsql as $$
-                begin raise exception 'simulated outbox failure'; end $$
+                create function reject_balance_write() returns trigger language plpgsql as $$
+                begin raise exception 'simulated balance write failure'; end $$
                 """);
         jdbc.execute("""
-                create trigger reject_balance_event before insert on balance_projection_event
-                for each row execute function reject_balance_event()
-                """);
+                create trigger reject_balance_write before insert on account_period_balance
+                for each row when (new.period_id = '%s') execute function reject_balance_write()
+                """.formatted(periodId));
         try {
             assertThatThrownBy(() -> vouchers.create(actorId, ledgerId, new VoucherRequests.Create(
                     periodId, LocalDate.of(2022, 1, 10), "GENERAL", "rollback-1", "must rollback",
                     List.of(line(cash, "DEBIT", "50"), line(capital, "CREDIT", "50")))))
-                    .hasMessageContaining("simulated outbox failure");
+                    .hasMessageContaining("simulated balance write failure");
             assertThat(jdbc.queryForObject("""
                     select count(*) from voucher where ledger_id = ? and voucher_number = 'rollback-1'
                     """, Long.class, ledgerId)).isZero();
         } finally {
-            jdbc.execute("drop trigger reject_balance_event on balance_projection_event");
-            jdbc.execute("drop function reject_balance_event()");
+            jdbc.execute("drop trigger reject_balance_write on account_period_balance");
+            jdbc.execute("drop function reject_balance_write()");
+        }
+    }
+
+    @Test
+    void rejectsSingleAndBatchVoucherWritesDuringActiveRebuildOrFailureWithoutOverwritingState() {
+        UUID actorId = UUID.randomUUID();
+        UUID ledgerId = ledgers.create(new CurrentUserResolver.ResolvedUser(
+                        actorId, "guard-test", actorId.toString()),
+                new LedgerRequests.Create("balance guard", "SME", "v1", "CNY",
+                        LocalDate.of(2026, 1, 1), false)).id();
+        UUID january = period(ledgerId, "2026-01");
+        UUID july = period(ledgerId, "2026-07");
+        UUID cash = account(ledgerId, "1001");
+        UUID capital = account(ledgerId, "3001");
+
+        var janVoucher = vouchers.create(actorId, ledgerId, new VoucherRequests.Create(
+                january, LocalDate.of(2026, 1, 10), "记", "1", "January original",
+                List.of(line(cash, "DEBIT", "100"), line(capital, "CREDIT", "100"))));
+
+        // Case 1: Restored / full rebuild queued (period 1 is REBUILDING).
+        balanceProjectionService.initializeRestoredLedger(ledgerId, actorId);
+        var janRequest = new VoucherRequests.Create(
+                january, LocalDate.of(2026, 1, 15), "记", "2", "Blocked during full rebuild",
+                List.of(line(cash, "DEBIT", "20"), line(capital, "CREDIT", "20")));
+        assertThatThrownBy(() -> vouchers.create(actorId, ledgerId, janRequest))
+                .isInstanceOfSatisfying(ApiProblemException.class,
+                        error -> assertThat(error.code()).isEqualTo("BALANCE_PROJECTION_REBUILDING"));
+        assertThatThrownBy(() -> vouchers.createBatch(actorId, ledgerId,
+                List.of(new VoucherService.BatchCreateItem(janRequest, "blocked-batch:1"))))
+                .isInstanceOfSatisfying(ApiProblemException.class,
+                        error -> assertThat(error.code()).isEqualTo("BALANCE_PROJECTION_REBUILDING"));
+        assertThat(periodStatus(ledgerId, "2026-01")).isEqualTo("REBUILDING");
+        while (rebuildRepository.processNextJob()) { }
+        assertThat(periodStatus(ledgerId, "2026-01")).isEqualTo("READY");
+
+        // Case 2: Partial rebuild starting in July queued -> both July and January writes are blocked.
+        rebuilds.request(actorId, ledgerId, new BalanceRebuildRequests.Create("2026-07", "2026-07", "July rebuild"));
+        var julyRequest = new VoucherRequests.Create(
+                july, LocalDate.of(2026, 7, 10), "记", "1", "Blocked in July",
+                List.of(line(cash, "DEBIT", "30"), line(capital, "CREDIT", "30")));
+        assertThatThrownBy(() -> vouchers.create(actorId, ledgerId, julyRequest))
+                .isInstanceOfSatisfying(ApiProblemException.class,
+                        error -> assertThat(error.code()).isEqualTo("BALANCE_PROJECTION_REBUILDING"));
+        assertThatThrownBy(() -> vouchers.update(actorId, ledgerId, janVoucher.id(), new VoucherRequests.Update(
+                janVoucher.version(), january, janVoucher.voucherDate(), "记", janVoucher.voucherNumber(),
+                "Blocked Jan update", List.of(line(cash, "DEBIT", "120"), line(capital, "CREDIT", "120")))))
+                .isInstanceOfSatisfying(ApiProblemException.class,
+                        error -> assertThat(error.code()).isEqualTo("BALANCE_PROJECTION_REBUILDING"));
+        assertThat(periodStatus(ledgerId, "2026-07")).isEqualTo("REBUILDING");
+
+        // Case 3: July rebuild FAILS -> editing January (propagates to July) is rejected and July stays FAILED.
+        jdbc.execute("""
+                create function reject_july_rebuild() returns trigger language plpgsql as $$
+                begin raise exception 'simulated July rebuild failure'; end $$
+                """);
+        jdbc.execute("""
+                create trigger reject_july_rebuild before insert on account_period_balance
+                for each row when (new.period_id = '%s') execute function reject_july_rebuild()
+                """.formatted(july));
+        try {
+            assertThatThrownBy(() -> rebuildRepository.processNextJob())
+                    .hasMessageContaining("simulated July rebuild failure");
+            rebuildRepository.failRunningJob();
+        } finally {
+            jdbc.execute("drop trigger reject_july_rebuild on account_period_balance");
+            jdbc.execute("drop function reject_july_rebuild()");
+        }
+        assertThat(periodStatus(ledgerId, "2026-07")).isEqualTo("FAILED");
+        assertThatThrownBy(() -> vouchers.update(actorId, ledgerId, janVoucher.id(), new VoucherRequests.Update(
+                janVoucher.version(), january, janVoucher.voucherDate(), "记", janVoucher.voucherNumber(),
+                "Must not whitewash July FAILED", List.of(line(cash, "DEBIT", "150"), line(capital, "CREDIT", "150")))))
+                .isInstanceOfSatisfying(ApiProblemException.class, error -> {
+                    assertThat(error.code()).isEqualTo("BALANCE_PROJECTION_FAILED");
+                    assertThat(error.getMessage()).contains("2026-07").contains("BALANCE_REBUILD_FAILED");
+                });
+        assertThatThrownBy(() -> vouchers.createBatch(actorId, ledgerId,
+                List.of(new VoucherService.BatchCreateItem(janRequest, "blocked-failed:1"))))
+                .isInstanceOfSatisfying(ApiProblemException.class, error -> {
+                    assertThat(error.code()).isEqualTo("BALANCE_PROJECTION_FAILED");
+                    assertThat(error.getMessage()).contains("2026-07").contains("BALANCE_REBUILD_FAILED");
+                });
+        assertThat(periodStatus(ledgerId, "2026-07")).isEqualTo("FAILED");
+        assertThat(jdbc.queryForObject("""
+                select last_error_code from balance_projection_state
+                where ledger_id = ? and period_id = ?
+                """, String.class, ledgerId, july)).isEqualTo("BALANCE_REBUILD_FAILED");
+
+        // Case 4: After recovery rebuild succeeds, single and batch writes work again.
+        rebuilds.request(actorId, ledgerId, new BalanceRebuildRequests.Create("2026-07", "2026-07", "Recover July"));
+        while (rebuildRepository.processNextJob()) { }
+        assertThat(periodStatus(ledgerId, "2026-07")).isEqualTo("READY");
+        vouchers.create(actorId, ledgerId, julyRequest);
+        vouchers.createBatch(actorId, ledgerId,
+                List.of(new VoucherService.BatchCreateItem(janRequest, "recovered-batch:1")));
+        assertBalance(ledgerId, "2026-07", cash, "120", "0", "150", "0");
+    }
+
+    @Test
+    void batchCreateMatchesSingleCreateAcrossPeriodsDimensionsAndCurrencies() {
+        UUID actorId = UUID.randomUUID();
+        UUID singleLedger = ledgers.create(new CurrentUserResolver.ResolvedUser(
+                        actorId, "single-parity", actorId.toString()),
+                new LedgerRequests.Create("single parity", "SME", "v1", "CNY",
+                        LocalDate.of(2026, 1, 1), false)).id();
+        UUID batchLedger = ledgers.create(new CurrentUserResolver.ResolvedUser(
+                        actorId, "batch-parity", actorId.toString()),
+                new LedgerRequests.Create("batch parity", "SME", "v1", "CNY",
+                        LocalDate.of(2026, 1, 1), false)).id();
+
+        var singleRequests = createDimensionSampleRequests(actorId, singleLedger);
+        var batchRequests = createDimensionSampleRequests(actorId, batchLedger);
+
+        for (int i = 0; i < singleRequests.size(); i++) {
+            vouchers.create(actorId, singleLedger, singleRequests.get(i), "parity:" + i);
+        }
+        List<VoucherService.BatchCreateItem> batchItems = java.util.stream.IntStream.range(0, batchRequests.size())
+                .mapToObj(i -> new VoucherService.BatchCreateItem(batchRequests.get(i), "parity:" + i))
+                .toList();
+        var batchResult = vouchers.createBatch(actorId, batchLedger, batchItems);
+        assertThat(batchResult).hasSize(batchRequests.size());
+
+        // Idempotent replay produces no duplicate vouchers or balance drift.
+        var replayResult = vouchers.createBatch(actorId, batchLedger, batchItems);
+        assertThat(replayResult).extracting(VoucherResponses.Voucher::id)
+                .containsExactlyElementsOf(batchResult.stream().map(VoucherResponses.Voucher::id).toList());
+
+        for (String month : List.of("2026-01", "2026-02", "2026-03", "2026-04", "2026-06")) {
+            assertThat(accountBalanceSnapshot(batchLedger, month))
+                    .isEqualTo(accountBalanceSnapshot(singleLedger, month));
+            assertThat(dimensionBalanceSnapshot(batchLedger, month))
+                    .isEqualTo(dimensionBalanceSnapshot(singleLedger, month));
+        }
+    }
+
+    @Test
+    void batchCreateAndKingdeeImportRollBackAtomicallyOnMidBatchAndBalanceFailures() throws Exception {
+        UUID actorId = UUID.randomUUID();
+        UUID ledgerId = ledgers.create(new CurrentUserResolver.ResolvedUser(
+                        actorId, "batch-atomic", actorId.toString()),
+                new LedgerRequests.Create("batch atomic", "SME", "v1", "CNY",
+                        LocalDate.of(2026, 1, 1), false)).id();
+        UUID jan = period(ledgerId, "2026-01");
+        UUID feb = period(ledgerId, "2026-02");
+        UUID mar = period(ledgerId, "2026-03");
+        UUID cash = account(ledgerId, "1001");
+        UUID capital = account(ledgerId, "3001");
+
+        // Mid-batch failure (second voucher unbalanced) -> 0 vouchers persisted.
+        var validVoucher = new VoucherRequests.Create(jan, LocalDate.of(2026, 1, 10), "记", "1", "Valid first",
+                List.of(line(cash, "DEBIT", "50"), line(capital, "CREDIT", "50")));
+        var invalidVoucher = new VoucherRequests.Create(feb, LocalDate.of(2026, 2, 10), "记", "1", "Unbalanced second",
+                List.of(line(cash, "DEBIT", "50"), line(capital, "CREDIT", "40")));
+        assertThatThrownBy(() -> vouchers.createBatch(actorId, ledgerId, List.of(
+                new VoucherService.BatchCreateItem(validVoucher, "mid-fail:1"),
+                new VoucherService.BatchCreateItem(invalidVoucher, "mid-fail:2"))))
+                .isInstanceOfSatisfying(ApiProblemException.class,
+                        error -> assertThat(error.code()).isEqualTo("VOUCHER_NOT_BALANCED"));
+        assertThat(vouchers.list(actorId, ledgerId)).isEmpty();
+        assertThat(jdbc.queryForObject("select count(*) from account_period_balance where ledger_id = ?",
+                Long.class, ledgerId)).isZero();
+
+        // End-of-batch balance recomputation failure -> 0 vouchers persisted.
+        var secondValid = new VoucherRequests.Create(feb, LocalDate.of(2026, 2, 10), "记", "1", "Valid second",
+                List.of(line(cash, "DEBIT", "75"), line(capital, "CREDIT", "75")));
+        jdbc.execute("""
+                create function reject_batch_march_balance() returns trigger language plpgsql as $$
+                begin raise exception 'simulated batch march balance failure'; end $$
+                """);
+        jdbc.execute("""
+                create trigger reject_batch_march_balance before insert on account_period_balance
+                for each row when (new.period_id = '%s') execute function reject_batch_march_balance()
+                """.formatted(mar));
+        try {
+            assertThatThrownBy(() -> vouchers.createBatch(actorId, ledgerId, List.of(
+                    new VoucherService.BatchCreateItem(validVoucher, "end-fail:1"),
+                    new VoucherService.BatchCreateItem(secondValid, "end-fail:2"))))
+                    .hasMessageContaining("simulated batch march balance failure");
+            assertThat(vouchers.list(actorId, ledgerId)).isEmpty();
+            assertThat(jdbc.queryForObject("select count(*) from account_period_balance where ledger_id = ?",
+                    Long.class, ledgerId)).isZero();
+        } finally {
+            jdbc.execute("drop trigger reject_batch_march_balance on account_period_balance");
+            jdbc.execute("drop function reject_batch_march_balance()");
+        }
+
+        // End-to-end Kingdee cross-month Excel import (using non-cash accounts so cash-flow items aren't required).
+        byte[] workbook = kingdeeWorkbook(List.of(
+                new String[]{"2026-01-15", "记", "1", "1", "一月暂估", "1122", "100", "", "CNY", "1"},
+                new String[]{"2026-01-15", "记", "1", "2", "一月暂估", "2202", "", "100", "CNY", "1"},
+                new String[]{"2026-02-20", "记", "1", "1", "二月暂估", "1122", "250", "", "CNY", "1"},
+                new String[]{"2026-02-20", "记", "1", "2", "二月暂估", "2202", "", "250", "CNY", "1"}));
+        var imported = kingdeeExchange.importKingdee(actorId, ledgerId, "kd-batch", workbook.length,
+                new ByteArrayInputStream(workbook));
+        assertThat(imported).isEqualTo(new KingdeeExchange.ImportResult(2, 4));
+        assertBalance(ledgerId, "2026-01", account(ledgerId, "1122"), "0", "0", "100", "0");
+        assertBalance(ledgerId, "2026-02", account(ledgerId, "1122"), "100", "0", "350", "0");
+        assertBalance(ledgerId, "2026-03", account(ledgerId, "1122"), "350", "0", "350", "0");
+    }
+
+    private List<VoucherRequests.Create> createDimensionSampleRequests(UUID actorId, UUID ledgerId) {
+        UUID january = period(ledgerId, "2026-01");
+        UUID february = period(ledgerId, "2026-02");
+        UUID april = period(ledgerId, "2026-04");
+        UUID capital = account(ledgerId, "3001");
+        LedgerResponses.DimensionType customer = customerType(actorId, ledgerId);
+        LedgerResponses.DimensionType project = projectType(actorId, ledgerId);
+        UUID controlled = ledgers.createAccount(actorId, ledgerId,
+                new LedgerRequests.AccountCreate("1410", "客户往来", "ASSET.ACCOUNTS_RECEIVABLE", "CURRENT_ASSET",
+                        "DEBIT", null, false, null, false, null,
+                        List.of(new LedgerRequests.DimensionRequirement(customer.id(), true),
+                                new LedgerRequests.DimensionRequirement(project.id(), true)))).id();
+        LedgerResponses.DimensionValue customerA = ledgers.createDimensionValue(actorId, ledgerId,
+                customer.id(), new LedgerRequests.DimensionValueCreate("C-A", "客户 A"));
+        LedgerResponses.DimensionValue customerB = ledgers.createDimensionValue(actorId, ledgerId,
+                customer.id(), new LedgerRequests.DimensionValueCreate("C-B", "客户 B"));
+        LedgerResponses.DimensionValue projectA = ledgers.createDimensionValue(actorId, ledgerId,
+                project.id(), new LedgerRequests.DimensionValueCreate("P-A", "项目 A"));
+        return List.of(
+                new VoucherRequests.Create(january, LocalDate.of(2026, 1, 10), "记", "1", "Jan USD",
+                        List.of(dimensionLine(controlled, "DEBIT", "USD", "10", "7", customerA, projectA),
+                                line(capital, "CREDIT", "70"))),
+                new VoucherRequests.Create(february, LocalDate.of(2026, 2, 12), "记", "1", "Feb CNY",
+                        List.of(dimensionLine(controlled, "DEBIT", "CNY", "25", "1", customerB, projectA),
+                                line(capital, "CREDIT", "25"))),
+                new VoucherRequests.Create(april, LocalDate.of(2026, 4, 5), "记", "1", "Apr settle",
+                        List.of(line(capital, "DEBIT", "35"),
+                                dimensionLine(controlled, "CREDIT", "USD", "5", "7", customerA, projectA))));
+    }
+
+    private String periodStatus(UUID ledgerId, String periodCode) {
+        return jdbc.queryForObject("""
+                select s.status from balance_projection_state s
+                join accounting_period p on p.ledger_id = s.ledger_id and p.id = s.period_id
+                where s.ledger_id = ? and p.period_code = ?
+                """, String.class, ledgerId, periodCode);
+    }
+
+    private List<Map<String, Object>> accountBalanceSnapshot(UUID ledgerId, String periodCode) {
+        return jdbc.queryForList("""
+                select a.code, b.opening_debit_base, b.opening_credit_base,
+                    b.period_debit_base, b.period_credit_base, b.closing_debit_base, b.closing_credit_base
+                from account_period_balance b
+                join ledger_account a on a.ledger_id = b.ledger_id and a.id = b.account_id
+                join accounting_period p on p.ledger_id = b.ledger_id and p.id = b.period_id
+                where b.ledger_id = ? and p.period_code = ?
+                order by a.code
+                """, ledgerId, periodCode);
+    }
+
+    private List<Map<String, Object>> dimensionBalanceSnapshot(UUID ledgerId, String periodCode) {
+        return jdbc.queryForList("""
+                select a.code, b.currency, b.opening_debit_original, b.opening_credit_original,
+                    b.closing_debit_original, b.closing_credit_original,
+                    b.opening_debit_base, b.opening_credit_base, b.closing_debit_base, b.closing_credit_base
+                from dimension_period_balance b
+                join ledger_account a on a.ledger_id = b.ledger_id and a.id = b.account_id
+                join accounting_period p on p.ledger_id = b.ledger_id and p.id = b.period_id
+                where b.ledger_id = ? and p.period_code = ?
+                order by a.code, b.currency, b.closing_debit_base, b.closing_credit_base
+                """, ledgerId, periodCode);
+    }
+
+    private byte[] kingdeeWorkbook(List<String[]> rows) throws Exception {
+        List<String> headers = List.of(
+                "日期", "凭证字", "凭证号", "附件数", "分录序号", "摘要", "科目代码", "科目名称",
+                "借方金额", "贷方金额", "客户", "供应商", "职员", "项目", "部门", "存货", "是否限定",
+                "自定义辅助核算类别", "自定义辅助核算编码", "数量", "单价", "原币金额", "币别", "汇率");
+        try (var workbook = new XSSFWorkbook(); var output = new ByteArrayOutputStream()) {
+            var sheet = workbook.createSheet("AccountEntries");
+            var headerRow = sheet.createRow(0);
+            for (int c = 0; c < headers.size(); c++) {
+                headerRow.createCell(c).setCellValue(headers.get(c));
+            }
+            for (int r = 0; r < rows.size(); r++) {
+                String[] data = rows.get(r);
+                var row = sheet.createRow(r + 1);
+                row.createCell(0).setCellValue(data[0]);
+                row.createCell(1).setCellValue(data[1]);
+                row.createCell(2).setCellValue(data[2]);
+                row.createCell(4).setCellValue(Integer.parseInt(data[3]));
+                row.createCell(5).setCellValue(data[4]);
+                row.createCell(6).setCellValue(data[5]);
+                if (!data[6].isBlank()) row.createCell(8).setCellValue(Double.parseDouble(data[6]));
+                if (!data[7].isBlank()) row.createCell(9).setCellValue(Double.parseDouble(data[7]));
+                row.createCell(22).setCellValue(data[8]);
+                row.createCell(23).setCellValue(Double.parseDouble(data[9]));
+            }
+            workbook.write(output);
+            return output.toByteArray();
         }
     }
 

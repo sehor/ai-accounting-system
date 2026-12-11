@@ -5,17 +5,28 @@ import com.example.accounting.reporting.ReportResponses;
 import com.example.accounting.reporting.PeriodRange;
 import com.example.accounting.reporting.internal.port.BalanceProjectionRepository;
 import java.math.BigDecimal;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
 @Repository
 public class JdbcBalanceProjectionRepository implements BalanceProjectionRepository {
+
+    private static final Logger LOGGER = LoggerFactory.getLogger(JdbcBalanceProjectionRepository.class);
+    private static final int FULL_REBUILD_MIN_DISTINCT_ACCOUNTS = 40;
+    private static final int FULL_REBUILD_MIN_SCOPE_KEYS = 60;
+    private static final long FULL_REBUILD_MIN_ACCOUNT_PERIOD_WORK = 400L;
 
     private final JdbcTemplate jdbc;
     private final BalanceSnapshotRebuilder snapshots;
@@ -31,10 +42,177 @@ public class JdbcBalanceProjectionRepository implements BalanceProjectionReposit
     }
 
     @Override
-    public void appendVoucherEvent(BalanceProjectionService.VoucherEvent event) {
+    @Transactional(propagation = Propagation.MANDATORY)
+    public void requireReadyForVoucherWrite(UUID ledgerId) {
+        jdbc.queryForObject("select id from ledger where id = ? for no key update", UUID.class, ledgerId);
+        ActiveRebuildJob activeRebuild = jdbc.query("""
+                select id, status, period_from, period_to
+                from balance_rebuild_job
+                where ledger_id = ? and status in ('QUEUED', 'RUNNING')
+                order by created_at, id
+                limit 1
+                """, rs -> rs.next() ? new ActiveRebuildJob(
+                rs.getObject("id", UUID.class),
+                rs.getString("status"),
+                rs.getString("period_from"),
+                rs.getString("period_to")) : null, ledgerId);
+        if (activeRebuild != null) {
+            String range = activeRebuild.periodFrom() == null
+                    ? "all periods"
+                    : activeRebuild.periodFrom() + ".." + activeRebuild.periodTo();
+            throw new BalanceProjectionException("BALANCE_PROJECTION_REBUILDING",
+                    "Balance rebuild job " + activeRebuild.id() + " (" + activeRebuild.status()
+                            + ", " + range + ") is active; wait for it to finish before modifying vouchers");
+        }
+        UnhealthyPeriod unhealthy = jdbc.query("""
+                select p.period_code, s.status, s.local_scope_ready, s.last_error_code, s.last_error_message
+                from accounting_period p
+                left join balance_projection_state s
+                  on s.ledger_id = p.ledger_id and s.period_id = p.id
+                where p.ledger_id = ?
+                  and (s.period_id is null
+                       or s.status <> 'READY'
+                       or not s.local_scope_ready)
+                order by p.period_code
+                limit 1
+                """, rs -> rs.next() ? new UnhealthyPeriod(
+                rs.getString("period_code"),
+                rs.getString("status"),
+                rs.getObject("local_scope_ready", Boolean.class),
+                rs.getString("last_error_code"),
+                rs.getString("last_error_message")) : null, ledgerId);
+        if (unhealthy == null) {
+            return;
+        }
+        if (unhealthy.status() == null) {
+            throw new BalanceProjectionException("BALANCE_PROJECTION_NOT_READY",
+                    "Balance projection is not initialized for period " + unhealthy.periodCode());
+        }
+        if ("REBUILDING".equals(unhealthy.status())) {
+            throw new BalanceProjectionException("BALANCE_PROJECTION_REBUILDING",
+                    "Balance projection is rebuilding for period " + unhealthy.periodCode());
+        }
+        if ("FAILED".equals(unhealthy.status())) {
+            StringBuilder detail = new StringBuilder("Balance projection failed for period ")
+                    .append(unhealthy.periodCode());
+            if (unhealthy.errorCode() != null && !unhealthy.errorCode().isBlank()) {
+                detail.append(" [").append(unhealthy.errorCode()).append("]");
+            }
+            if (unhealthy.errorMessage() != null && !unhealthy.errorMessage().isBlank()) {
+                detail.append(": ").append(unhealthy.errorMessage());
+            }
+            detail.append("; run a balance rebuild before modifying vouchers");
+            throw new BalanceProjectionException("BALANCE_PROJECTION_FAILED", detail.toString());
+        }
+        if (Boolean.FALSE.equals(unhealthy.localScopeReady())) {
+            throw new BalanceProjectionException("BALANCE_PROJECTION_RECOVERY_REQUIRED",
+                    "Period " + unhealthy.periodCode()
+                            + " requires an explicit balance rebuild before modifying vouchers");
+        }
+        throw new BalanceProjectionException("BALANCE_PROJECTION_NOT_READY",
+                "Balance projection for period " + unhealthy.periodCode() + " is " + unhealthy.status());
+    }
+
+    @Override
+    @Transactional(propagation = Propagation.MANDATORY)
+    public void applyVoucher(BalanceProjectionService.VoucherEvent event) {
         requireOpenPeriod(event.ledgerId(), event.periodId());
-        append(event.ledgerId(), event.periodId(), "VOUCHER", event.voucherId(), event.version(),
-                event.type().name(), event.entries(), event.scope());
+        applyVoucherBatch(event.ledgerId(), Map.of(event.periodId(), event.scope()));
+    }
+
+    @Override
+    @Transactional(propagation = Propagation.MANDATORY)
+    public void applyVoucherBatch(UUID ledgerId, Map<UUID, List<BalanceProjectionService.ScopeKey>> scopesByPeriod) {
+        requireReadyForVoucherWrite(ledgerId);
+        if (scopesByPeriod == null || scopesByPeriod.isEmpty()) {
+            return;
+        }
+        Map<UUID, List<BalanceProjectionService.ScopeKey>> nonEmptyScopes = new LinkedHashMap<>();
+        for (Map.Entry<UUID, List<BalanceProjectionService.ScopeKey>> entry : scopesByPeriod.entrySet()) {
+            if (entry.getValue() != null && !entry.getValue().isEmpty()) {
+                nonEmptyScopes.put(entry.getKey(), entry.getValue().stream().distinct().toList());
+            }
+        }
+        if (nonEmptyScopes.isEmpty()) {
+            return;
+        }
+        List<PeriodSummary> periods = jdbc.query("""
+                select id, period_code
+                from accounting_period
+                where ledger_id = ?
+                order by period_code
+                """, (rs, row) -> new PeriodSummary(rs.getObject("id", UUID.class), rs.getString("period_code")),
+                ledgerId);
+        int earliestIndex = -1;
+        for (int i = 0; i < periods.size(); i++) {
+            if (nonEmptyScopes.containsKey(periods.get(i).id())) {
+                earliestIndex = i;
+                break;
+            }
+        }
+        if (earliestIndex < 0) {
+            throw new BalanceProjectionException("BALANCE_PROJECTION_PERIOD_NOT_FOUND",
+                    "The affected accounting period does not belong to this ledger");
+        }
+        List<PeriodSummary> affectedPeriods = periods.subList(earliestIndex, periods.size());
+        UUID earliestPeriodId = affectedPeriods.getFirst().id();
+        String earliestPeriodCode = affectedPeriods.getFirst().periodCode();
+
+        boolean hasPendingQueue = Boolean.TRUE.equals(jdbc.queryForObject("""
+                select exists (
+                    select 1 from balance_projection_state
+                    where ledger_id = ?
+                      and coalesce(last_applied_event_id, 0) < coalesce(last_enqueued_event_id, 0))
+                """, Boolean.class, ledgerId));
+        if (hasPendingQueue) {
+            LockedApplyOutcome pendingOutcome = applyLockedLedgerInternal(ledgerId, Integer.MAX_VALUE, false);
+            if (pendingOutcome.fullRebuild() && pendingOutcome.rebuiltFromPeriodCode() != null
+                    && pendingOutcome.rebuiltFromPeriodCode().compareTo(earliestPeriodCode) <= 0) {
+                return;
+            }
+        }
+
+        Set<UUID> distinctAccounts = new HashSet<>();
+        Set<BalanceProjectionService.ScopeKey> distinctKeys = new HashSet<>();
+        for (List<BalanceProjectionService.ScopeKey> keys : nonEmptyScopes.values()) {
+            for (BalanceProjectionService.ScopeKey key : keys) {
+                distinctAccounts.add(key.accountId());
+                distinctKeys.add(key);
+            }
+        }
+        boolean useFullRangeRebuild = distinctAccounts.size() >= FULL_REBUILD_MIN_DISTINCT_ACCOUNTS
+                || distinctKeys.size() >= FULL_REBUILD_MIN_SCOPE_KEYS
+                || (long) distinctAccounts.size() * affectedPeriods.size() >= FULL_REBUILD_MIN_ACCOUNT_PERIOD_WORK;
+
+        long startNanos = System.nanoTime();
+        if (useFullRangeRebuild) {
+            UUID lastPeriodId = affectedPeriods.getLast().id();
+            snapshots.rebuildFromWithStats(ledgerId, earliestPeriodId, lastPeriodId);
+        } else {
+            LinkedHashSet<BalanceProjectionService.ScopeKey> cumulativeScope = new LinkedHashSet<>();
+            for (PeriodSummary period : affectedPeriods) {
+                List<BalanceProjectionService.ScopeKey> periodKeys = nonEmptyScopes.get(period.id());
+                if (periodKeys != null) {
+                    cumulativeScope.addAll(periodKeys);
+                }
+                if (!cumulativeScope.isEmpty()) {
+                    localSnapshots.rebuildWithScope(ledgerId, period.id(), List.copyOf(cumulativeScope));
+                }
+            }
+        }
+        jdbc.update("""
+                update balance_projection_state s
+                set projected_at = now(), updated_at = now()
+                from accounting_period p
+                where s.ledger_id = ? and p.ledger_id = s.ledger_id and p.id = s.period_id
+                  and p.period_code >= ?
+                """, ledgerId, earliestPeriodCode);
+        long elapsedMs = (System.nanoTime() - startNanos) / 1_000_000L;
+        if (useFullRangeRebuild || nonEmptyScopes.size() > 1 || distinctKeys.size() > 4) {
+            LOGGER.info("Balance batch recompute completed: ledgerId={}, mode={}, from={}, periods={}, accounts={}, keys={}, elapsedMs={}",
+                    ledgerId, useFullRangeRebuild ? "FULL_RANGE" : "LOCAL_SCOPE", earliestPeriodCode,
+                    affectedPeriods.size(), distinctAccounts.size(), distinctKeys.size(), elapsedMs);
+        }
     }
 
     @Override
@@ -397,6 +575,22 @@ public class JdbcBalanceProjectionRepository implements BalanceProjectionReposit
         }
         attemptedLedger.set(ledgerId);
         recoveryNeeded.set(false);
+        try {
+            var result = applyLockedLedger(ledgerId, maxPeriods, legacyTail);
+            attemptedLedger.remove();
+            recoveryNeeded.remove();
+            return result;
+        } catch (BalanceProjectionException exception) {
+            recoveryNeeded.set("BALANCE_PROJECTION_RECOVERY_REQUIRED".equals(exception.code()));
+            throw exception;
+        }
+    }
+
+    private BatchResult applyLockedLedger(UUID ledgerId, int maxPeriods, boolean legacyTail) {
+        return applyLockedLedgerInternal(ledgerId, maxPeriods, legacyTail).result();
+    }
+
+    private LockedApplyOutcome applyLockedLedgerInternal(UUID ledgerId, int maxPeriods, boolean legacyTail) {
         UUID sourcePeriodId = jdbc.query("""
                 select p.id
                 from balance_projection_state s
@@ -406,8 +600,7 @@ public class JdbcBalanceProjectionRepository implements BalanceProjectionReposit
                 order by p.period_code limit 1
                 """, rs -> rs.next() ? rs.getObject(1, UUID.class) : null, ledgerId);
         if (sourcePeriodId == null) {
-            attemptedLedger.remove();
-            return new BalanceProjectionRepository.BatchResult(false, 0, 0);
+            return new LockedApplyOutcome(new BalanceProjectionRepository.BatchResult(false, 0, 0), false, null);
         }
         UUID throughPeriodId = legacyTail ? jdbc.query("""
                 select id from accounting_period where ledger_id = ? order by period_code desc limit 1
@@ -431,8 +624,7 @@ public class JdbcBalanceProjectionRepository implements BalanceProjectionReposit
                     return value;
                 }, ledgerId, ledgerId, sourcePeriodId, ledgerId, Math.max(1, maxPeriods));
         if (throughPeriodId == null) {
-            attemptedLedger.remove();
-            return new BalanceProjectionRepository.BatchResult(false, 0, 0);
+            return new LockedApplyOutcome(new BalanceProjectionRepository.BatchResult(false, 0, 0), false, null);
         }
         // Only explicit initialization may use the full rebuilder. A LEGACY event cannot
         // supply deleted/replaced keys and must be recovered by an explicit rebuild job.
@@ -460,12 +652,12 @@ public class JdbcBalanceProjectionRepository implements BalanceProjectionReposit
                       and coalesce(s.last_applied_event_id,0) < coalesce(s.last_enqueued_event_id,0))
                 """, Boolean.class, ledgerId));
         if (modes.contains("LEGACY") || modes.isEmpty() || unsafeLegacyState) {
-            recoveryNeeded.set(true);
             throw new BalanceProjectionException("BALANCE_PROJECTION_RECOVERY_REQUIRED",
                     "Legacy or missing event scope requires an explicit balance rebuild");
         }
+        boolean fullRebuild = modes.contains("INITIALIZE");
         BalanceSnapshotRebuilder.RebuildResult rebuilt;
-        if (modes.contains("INITIALIZE")) {
+        if (fullRebuild) {
             rebuilt = snapshots.rebuildFromWithStats(ledgerId, sourcePeriodId, throughPeriodId);
         } else {
             List<PendingPeriod> periods = jdbc.query("""
@@ -482,12 +674,7 @@ public class JdbcBalanceProjectionRepository implements BalanceProjectionReposit
             int rows = 0;
             for (PendingPeriod period : periods) {
                 if (period.applied() < period.enqueued()) {
-                    try {
-                        rows += localSnapshots.rebuild(ledgerId, period.id(), period.applied(), period.enqueued());
-                    } catch (BalanceProjectionException exception) {
-                        recoveryNeeded.set(true);
-                        throw exception;
-                    }
+                    rows += localSnapshots.rebuild(ledgerId, period.id(), period.applied(), period.enqueued());
                     // The next period may use this anchor, in this same transaction only.
                     jdbc.update("""
                             update balance_projection_state set last_applied_event_id = ?, status = 'READY'
@@ -512,15 +699,18 @@ public class JdbcBalanceProjectionRepository implements BalanceProjectionReposit
                     status = 'READY', local_scope_ready = true, attempts = 0, last_error_code = null, last_error_message = null,
                     next_attempt_at = now(), updated_at = now()
                 """, ledgerId, ledgerId, rebuilt.sourcePeriodId(), ledgerId, throughPeriodId);
-        attemptedLedger.remove();
-        recoveryNeeded.remove();
         int processedPeriods = jdbc.queryForObject("""
                 select count(*) from accounting_period p
                 where p.ledger_id = ? and p.period_code between
                     (select period_code from accounting_period where ledger_id = ? and id = ?)
                     and (select period_code from accounting_period where ledger_id = ? and id = ?)
                 """, Integer.class, ledgerId, ledgerId, rebuilt.sourcePeriodId(), ledgerId, throughPeriodId);
-        return new BalanceProjectionRepository.BatchResult(true, processedPeriods, rebuilt.totalRows());
+        String rebuiltFromPeriodCode = jdbc.queryForObject(
+                "select period_code from accounting_period where ledger_id = ? and id = ?",
+                String.class, ledgerId, rebuilt.sourcePeriodId());
+        return new LockedApplyOutcome(
+                new BalanceProjectionRepository.BatchResult(true, processedPeriods, rebuilt.totalRows()),
+                fullRebuild, rebuiltFromPeriodCode);
     }
 
     @Override
@@ -844,6 +1034,20 @@ public class JdbcBalanceProjectionRepository implements BalanceProjectionReposit
     }
 
     private record PendingPeriod(UUID id, long applied, long enqueued) {
+    }
+
+    private record PeriodSummary(UUID id, String periodCode) {
+    }
+
+    private record ActiveRebuildJob(UUID id, String status, String periodFrom, String periodTo) {
+    }
+
+    private record UnhealthyPeriod(String periodCode, String status, Boolean localScopeReady,
+                                   String errorCode, String errorMessage) {
+    }
+
+    private record LockedApplyOutcome(BalanceProjectionRepository.BatchResult result,
+                                      boolean fullRebuild, String rebuiltFromPeriodCode) {
     }
 
 }

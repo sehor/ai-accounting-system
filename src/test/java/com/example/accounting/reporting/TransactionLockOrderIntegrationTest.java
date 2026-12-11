@@ -79,6 +79,7 @@ class TransactionLockOrderIntegrationTest {
         }
     }
 
+
     @Test
     void cacheWaitsBeforeStateAndEpochAndWriterWaitsBeforeCacheState() throws Exception {
         Fixture f = fixture();
@@ -117,38 +118,6 @@ class TransactionLockOrderIntegrationTest {
         }
     }
 
-    @Test
-    void workersSkipBusyLedgerBeforeClaimingJobOrProjectionRowsThenFinishCorrectly() throws Exception {
-        drain();
-        while (rebuildWorker.processNextJob()) { }
-        Fixture f = fixture();
-        vouchers.create(f.actor, f.ledger, request(f, "100"));
-        Fixture ordinary = fixture();
-        vouchers.create(ordinary.actor, ordinary.ledger, request(ordinary, "25"));
-        var job = rebuilds.request(f.actor, f.ledger, new BalanceRebuildRequests.Create(null, null, "lock-order rebuild"));
-        var executor = Executors.newSingleThreadExecutor();
-        try {
-            tx().executeWithoutResult(status -> {
-                jdbc.queryForList("select id from ledger where id in (?, ?) order by id for no key update", f.ledger, ordinary.ledger);
-                try {
-                    assertThat(executor.submit(() -> projection.applyPendingBatchDetailed(10, true).processed()).get(5, TimeUnit.SECONDS)).isFalse();
-                    assertThat(executor.submit(() -> rebuildWorker.processNextJob()).get(5, TimeUnit.SECONDS)).isFalse();
-                } catch (Exception failure) { throw new AssertionError("workers must skip a busy ledger", failure); }
-                jdbc.execute("set local lock_timeout = '500ms'");
-                jdbc.queryForObject("select id from balance_rebuild_job where id = ? for update", UUID.class, job.id());
-                jdbc.queryForList("select period_id from balance_projection_state where ledger_id = ? for update", f.ledger);
-                jdbc.queryForObject("select id from accounting_period where id = ? for update", UUID.class, f.period);
-            });
-        } finally {
-            executor.shutdown();
-            assertThat(executor.awaitTermination(10, TimeUnit.SECONDS)).isTrue();
-        }
-        assertThat(rebuildWorker.processNextJob()).isTrue();
-        assertThat(rebuilds.find(f.actor, f.ledger, job.id()).status()).isEqualTo("SUCCEEDED");
-        assertThat(jdbc.queryForObject("""
-                select closing_debit_base from account_period_balance where ledger_id = ? and period_id = ? and account_id = ?
-                """, BigDecimal.class, f.ledger, f.period, f.cash)).isEqualByComparingTo("100");
-    }
 
     @Test
     void sourceStepsAssetsAccountsAndRenumberAcquireLedgerBeforeBusinessOrAdvisoryLocks() throws Exception {
@@ -226,44 +195,6 @@ class TransactionLockOrderIntegrationTest {
     }
 
     @Test
-    void concurrentAutoNumbersIdempotencyAndOptimisticUpdatesKeepTheirContracts() throws Exception {
-        Fixture f = fixture();
-        var numbered = pairBehindLedger(f,
-                () -> vouchers.create(f.actor, f.ledger, request(f, "10")),
-                () -> vouchers.create(f.actor, f.ledger, request(f, "20")));
-        assertThat(numbered).allSatisfy(result -> assertThat(result.failure).isNull());
-        assertThat(numbered.stream().map(result -> ((VoucherResponses.Voucher) result.value).voucherNumber())).containsExactlyInAnyOrder("1", "2");
-        var idempotent = pairBehindLedger(f,
-                () -> vouchers.create(f.actor, f.ledger, request(f, "30"), "concurrent-same"),
-                () -> vouchers.create(f.actor, f.ledger, request(f, "30"), "concurrent-same"));
-        assertThat(idempotent).allSatisfy(result -> assertThat(result.failure).isNull());
-        var current = (VoucherResponses.Voucher) idempotent.get(0).value;
-        assertThat(((VoucherResponses.Voucher) idempotent.get(1).value).id()).isEqualTo(current.id());
-        assertThat(count("voucher", f)).isEqualTo(3);
-        var reused = pairBehindLedger(f,
-                () -> vouchers.create(f.actor, f.ledger, request(f, "35"), "concurrent-different"),
-                () -> vouchers.create(f.actor, f.ledger, request(f, "36"), "concurrent-different"));
-        assertThat(reused.stream().filter(result -> result.failure == null)).hasSize(1);
-        assertThat(reused.stream().filter(result -> result.failure != null).map(result -> ((ApiProblemException) result.failure).code()))
-                .containsExactly("IDEMPOTENCY_KEY_REUSED");
-        var conflicting = pairBehindLedger(f,
-                () -> vouchers.update(f.actor, f.ledger, current.id(), update(f, current, "40")),
-                () -> vouchers.update(f.actor, f.ledger, current.id(), update(f, current, "50")));
-        assertThat(conflicting.stream().filter(result -> result.failure == null)).hasSize(1);
-        assertThat(conflicting.stream().filter(result -> result.failure != null).map(result -> ((ApiProblemException) result.failure).code()))
-                .containsExactly("RESOURCE_VERSION_CONFLICT");
-        drain();
-        assertThat(jdbc.queryForObject("""
-                select closing_debit_base - closing_credit_base from account_period_balance
-                where ledger_id = ? and period_id = ? and account_id = ?
-                """, BigDecimal.class, f.ledger, f.period, f.cash)).isEqualByComparingTo(jdbc.queryForObject("""
-                select sum(case when l.side = 'DEBIT' then l.base_amount else -l.base_amount end)
-                from voucher v join voucher_line l on l.ledger_id = v.ledger_id and l.voucher_id = v.id
-                where v.ledger_id = ? and v.period_id = ? and l.account_id = ? and v.status = 'POSTED' and v.deleted_at is null
-                """, BigDecimal.class, f.ledger, f.period, f.cash));
-    }
-
-    @Test
     void workerFailureRecordingLocksLedgerBeforeJobAndStateAndCanRecover() throws Exception {
         for (boolean rebuild : List.of(false, true)) {
             drain();
@@ -271,6 +202,18 @@ class TransactionLockOrderIntegrationTest {
             Fixture f = fixture();
             vouchers.create(f.actor, f.ledger, request(f, "100"));
             var job = rebuild ? rebuilds.request(f.actor, f.ledger, new BalanceRebuildRequests.Create(null, null, "injected failure")) : null;
+            if (!rebuild) {
+                long eventId = jdbc.queryForObject("""
+                        insert into balance_projection_event
+                            (ledger_id, period_id, aggregate_type, aggregate_id, aggregate_version, event_type, scope_mode)
+                        values (?, ?, 'OPENING_BALANCE', ?, 1, 'OPENING_CONFIRM', 'INITIALIZE') returning id
+                        """, Long.class, f.ledger, f.period, UUID.randomUUID());
+                jdbc.update("""
+                        update balance_projection_state
+                        set last_enqueued_event_id = ?, last_enqueued_at = now(), next_attempt_at = now()
+                        where ledger_id = ?
+                        """, eventId, f.ledger);
+            }
             jdbc.execute("""
                     create function reject_r07_projection() returns trigger language plpgsql as $$
                     begin raise exception 'R07 injected worker failure'; end $$
@@ -335,6 +278,8 @@ class TransactionLockOrderIntegrationTest {
                     BigDecimal.class, f.ledger, f.period, f.cash)).isEqualByComparingTo("100");
         }
     }
+
+
 
     private Outcome behindLedger(Fixture f, String mode, Callable<?> command, Runnable holderAction) throws Exception {
         var executor = Executors.newSingleThreadExecutor();

@@ -5,8 +5,11 @@ import com.example.accounting.reporting.internal.persistence.BalanceProjectionEx
 import com.example.accounting.reporting.internal.port.BalanceProjectionRepository;
 import com.example.accounting.reporting.internal.port.BalanceRebuildRepository;
 import com.example.accounting.shared.web.ApiProblemException;
+import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
 @Service
@@ -27,9 +30,21 @@ public class DefaultBalanceProjectionService implements BalanceProjectionService
     }
 
     @Override
-    @Transactional
-    public void publishVoucher(VoucherEvent event) {
-        call(() -> repository.appendVoucherEvent(event));
+    @Transactional(propagation = Propagation.MANDATORY)
+    public void requireReadyForVoucherWrite(UUID ledgerId) {
+        call(() -> repository.requireReadyForVoucherWrite(ledgerId));
+    }
+
+    @Override
+    @Transactional(propagation = Propagation.MANDATORY)
+    public void applyVoucher(VoucherEvent event) {
+        call(() -> repository.applyVoucher(event));
+    }
+
+    @Override
+    @Transactional(propagation = Propagation.MANDATORY)
+    public void applyVoucherBatch(UUID ledgerId, Map<UUID, List<ScopeKey>> scopesByPeriod) {
+        call(() -> repository.applyVoucherBatch(ledgerId, scopesByPeriod));
     }
 
     @Override

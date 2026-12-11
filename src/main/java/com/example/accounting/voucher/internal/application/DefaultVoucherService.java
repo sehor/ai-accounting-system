@@ -25,7 +25,9 @@ import java.math.RoundingMode;
 import java.nio.charset.StandardCharsets;
 import java.time.LocalDate;
 import java.security.MessageDigest;
+import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -109,6 +111,59 @@ public class DefaultVoucherService implements VoucherService, GeneratedVoucherCo
                 Set.of(LedgerRole.OWNER, LedgerRole.EDITOR, LedgerRole.AGENT));
     }
 
+    @Transactional
+    @Override
+    public List<VoucherResponses.Voucher> createBatch(UUID actorId, UUID ledgerId, List<BatchCreateItem> items) {
+        Set<LedgerRole> roles = Set.of(LedgerRole.OWNER, LedgerRole.EDITOR);
+        requireCommandRole(actorId, ledgerId, roles);
+        balanceProjection.requireReadyForVoucherWrite(ledgerId);
+        if (items == null || items.isEmpty()) {
+            return List.of();
+        }
+        BatchLookupCache cache = preloadBatchCache(ledgerId, items);
+        List<VoucherResponses.Voucher> created = new ArrayList<>(items.size());
+        Map<UUID, List<BalanceProjectionService.ScopeKey>> scopesByPeriod = new LinkedHashMap<>();
+        for (BatchCreateItem item : items) {
+            VoucherRequests.Create request = item.request();
+            String key = item.idempotencyKey() == null || item.idempotencyKey().isBlank()
+                    ? null : item.idempotencyKey().trim();
+            UUID voucherId = UUID.randomUUID();
+            if (key != null) {
+                if (key.length() > 128) {
+                    throw problem(400, "IDEMPOTENCY_KEY_INVALID", "Invalid idempotency key",
+                            "The idempotency key is too long");
+                }
+                String hash = requestHash(request);
+                if (!vouchers.reserveIdempotency(ledgerId, actorId, key, hash, voucherId)) {
+                    Idempotency existing = vouchers.findIdempotency(ledgerId, actorId, key).orElseThrow();
+                    if (!hash.equals(existing.requestHash())) {
+                        throw problem(409, "IDEMPOTENCY_KEY_REUSED", "Idempotency key reused",
+                                "The idempotency key was used with a different request");
+                    }
+                    created.add(find(actorId, ledgerId, existing.voucherId()));
+                    continue;
+                }
+            }
+            LedgerContext context = resolveBatchLedgerContext(ledgerId, request.periodId(), request.voucherDate(), cache);
+            UUID periodId = context.periodId();
+            String voucherType = "记";
+            String voucherNumber = resolveVoucherNumber(ledgerId, periodId, request.voucherNumber());
+            vouchers.createVoucher(voucherId, ledgerId, periodId, request.voucherDate(),
+                    voucherType, voucherNumber, request.summary(), context.approvalRequired(), null, actorId);
+            List<VoucherRepository.LineInsert> insertedLines =
+                    insertLinesWithCache(ledgerId, voucherId, context, request.lines(), List.of(), cache);
+            VoucherSnapshot draftSnapshot = snapshot(ledgerId, voucherId);
+            vouchers.recordRevision(ledgerId, voucherId, 1, "CREATE", actorId, null, null, toJson(draftSnapshot));
+            VoucherResponses.Voucher finalized = finalizeBatchOnSave(
+                    actorId, ledgerId, voucherId, draftSnapshot, insertedLines, cache, scopesByPeriod);
+            created.add(finalized);
+        }
+        if (!scopesByPeriod.isEmpty()) {
+            balanceProjection.applyVoucherBatch(ledgerId, scopesByPeriod);
+        }
+        return List.copyOf(created);
+    }
+
     private VoucherResponses.Voucher create(UUID actorId, UUID ledgerId, VoucherRequests.Create request,
                                              String idempotencyKey, Set<LedgerRole> roles) {
         return create(actorId, ledgerId, request, idempotencyKey, roles, null, null);
@@ -189,7 +244,7 @@ public class DefaultVoucherService implements VoucherService, GeneratedVoucherCo
         VoucherSnapshot after = snapshot(ledgerId, voucherId);
         audit(ledgerId, voucherId, "UPDATE", actorId, null, before, after);
         if ("POSTED".equals(state.status())) {
-            publishUpdate(ledgerId, voucherId, state.version() + 1, before, after);
+            applyBalanceUpdate(ledgerId, voucherId, state.version() + 1, before, after);
             return find(actorId, ledgerId, voucherId);
         }
         if ("DRAFT".equals(state.status())) {
@@ -233,7 +288,7 @@ public class DefaultVoucherService implements VoucherService, GeneratedVoucherCo
         VoucherSnapshot after = snapshot(ledgerId, voucherId);
         audit(ledgerId, voucherId, "UPDATE_GENERATED", actorId, sourceType, before, after);
         if ("POSTED".equals(state.status())) {
-            publishUpdate(ledgerId, voucherId, state.version() + 1, before, after);
+            applyBalanceUpdate(ledgerId, voucherId, state.version() + 1, before, after);
         }
         return find(actorId, ledgerId, voucherId);
     }
@@ -244,6 +299,12 @@ public class DefaultVoucherService implements VoucherService, GeneratedVoucherCo
 
     private void insertLines(UUID ledgerId, UUID voucherId, LedgerContext context, List<VoucherRequests.Line> lines,
                              List<VoucherLineSnapshot> previousLines) {
+        insertLinesWithCache(ledgerId, voucherId, context, lines, previousLines, null);
+    }
+
+    private List<VoucherRepository.LineInsert> insertLinesWithCache(
+            UUID ledgerId, UUID voucherId, LedgerContext context, List<VoucherRequests.Line> lines,
+            List<VoucherLineSnapshot> previousLines, BatchLookupCache cache) {
         List<VoucherRequests.Line> effectiveLines = lines.stream().filter(line -> !isBlankLine(line)).toList();
         if (effectiveLines.isEmpty()) {
             throw problem(422, "VOUCHER_LINES_REQUIRED", "Voucher lines required",
@@ -257,26 +318,38 @@ public class DefaultVoucherService implements VoucherService, GeneratedVoucherCo
             }
         }
         int lineNo = 1;
-        List<UUID> accountIds = effectiveLines.stream().map(VoucherRequests.Line::accountId).distinct().toList();
-        Map<UUID, VoucherRepository.AccountControls> controlsByAccount =
-                new HashMap<>(vouchers.accountControlsByAccounts(ledgerId, accountIds));
-        Set<UUID> activeAccounts = vouchers.activeAccountIds(ledgerId, accountIds);
-        Set<UUID> activeCashFlowItems = Set.of();
-        if (context.cashFlowCheckEnabled()) {
-            Set<UUID> cashFlowIds = effectiveLines.stream().map(VoucherRequests.Line::cashFlowItemId)
-                    .filter(Objects::nonNull).collect(java.util.stream.Collectors.toSet());
-            controlsByAccount.values().stream().map(VoucherRepository.AccountControls::defaultCashFlowItemId)
-                    .filter(Objects::nonNull).forEach(cashFlowIds::add);
-            activeCashFlowItems = vouchers.activeCashFlowItemIds(ledgerId, cashFlowIds);
+        Map<UUID, VoucherRepository.AccountControls> controlsByAccount;
+        Set<UUID> activeAccounts;
+        Set<UUID> activeCashFlowItems;
+        Set<String> activeDimensionBindings;
+        Map<String, DimensionCombinationStore.Resolved> combinations;
+        if (cache != null) {
+            controlsByAccount = cache.controlsByAccount();
+            activeAccounts = cache.activeAccounts();
+            activeCashFlowItems = cache.activeCashFlowItems();
+            activeDimensionBindings = cache.activeDimensionBindings();
+            combinations = cache.combinations();
+        } else {
+            List<UUID> accountIds = effectiveLines.stream().map(VoucherRequests.Line::accountId).distinct().toList();
+            controlsByAccount = new HashMap<>(vouchers.accountControlsByAccounts(ledgerId, accountIds));
+            activeAccounts = vouchers.activeAccountIds(ledgerId, accountIds);
+            activeCashFlowItems = Set.of();
+            if (context.cashFlowCheckEnabled()) {
+                Set<UUID> cashFlowIds = effectiveLines.stream().map(VoucherRequests.Line::cashFlowItemId)
+                        .filter(Objects::nonNull).collect(java.util.stream.Collectors.toSet());
+                controlsByAccount.values().stream().map(VoucherRepository.AccountControls::defaultCashFlowItemId)
+                        .filter(Objects::nonNull).forEach(cashFlowIds::add);
+                activeCashFlowItems = vouchers.activeCashFlowItemIds(ledgerId, cashFlowIds);
+            }
+            Set<String> requestedDimensionBindings = effectiveLines.stream()
+                    .flatMap(line -> (line.dimensions() == null ? List.<VoucherRequests.Dimension>of() : line.dimensions()).stream())
+                    .map(dimension -> dimension.dimensionTypeId() + ":" + dimension.dimensionValueId())
+                    .collect(java.util.stream.Collectors.toSet());
+            activeDimensionBindings = vouchers.activeDimensionBindings(ledgerId, requestedDimensionBindings);
+            combinations = new HashMap<>();
         }
-        Set<String> requestedDimensionBindings = effectiveLines.stream()
-                .flatMap(line -> (line.dimensions() == null ? List.<VoucherRequests.Dimension>of() : line.dimensions()).stream())
-                .map(dimension -> dimension.dimensionTypeId() + ":" + dimension.dimensionValueId())
-                .collect(java.util.stream.Collectors.toSet());
-        Set<String> activeDimensionBindings = vouchers.activeDimensionBindings(ledgerId, requestedDimensionBindings);
-        Map<String, DimensionCombinationStore.Resolved> combinations = new HashMap<>();
-        List<VoucherRepository.LineInsert> inserts = new java.util.ArrayList<>(effectiveLines.size());
-        List<VoucherRepository.LineDimensionInsert> dimensionInserts = new java.util.ArrayList<>();
+        List<VoucherRepository.LineInsert> inserts = new ArrayList<>(effectiveLines.size());
+        List<VoucherRepository.LineDimensionInsert> dimensionInserts = new ArrayList<>();
         for (VoucherRequests.Line line : effectiveLines) {
             if (line.accountId() == null || line.originalAmount() == null) {
                 throw problem(422, "INVALID_VOUCHER_LINE", "Invalid voucher line",
@@ -343,6 +416,7 @@ public class DefaultVoucherService implements VoucherService, GeneratedVoucherCo
         }
         vouchers.createLines(inserts);
         vouchers.createLineDimensionsBatch(dimensionInserts);
+        return inserts;
     }
 
     private void ensureBalancedVoucher(UUID ledgerId, UUID voucherId) {
@@ -558,6 +632,167 @@ public class DefaultVoucherService implements VoucherService, GeneratedVoucherCo
         return completePost(actorId, ledgerId, voucherId, state(ledgerId, voucherId), "APPROVED");
     }
 
+    private VoucherResponses.Voucher finalizeBatchOnSave(
+            UUID actorId, UUID ledgerId, UUID voucherId, VoucherSnapshot draftSnapshot,
+            List<VoucherRepository.LineInsert> insertedLines, BatchLookupCache cache,
+            Map<UUID, List<BalanceProjectionService.ScopeKey>> scopesByPeriod) {
+        ensureBatchPostable(ledgerId, voucherId, insertedLines, cache.cashFlowContract());
+        changeStatus(ledgerId, voucherId, "DRAFT", "VALIDATED", actorId);
+        VoucherSnapshot validatedSnapshot = draftSnapshot.withStatusAndVersion("VALIDATED", draftSnapshot.version() + 1);
+        vouchers.recordRevision(ledgerId, voucherId, 2, "VALIDATE", actorId, null,
+                toJson(draftSnapshot), toJson(validatedSnapshot));
+        if (!AUTO_APPROVE_AND_POST_ON_SAVE) {
+            return validatedSnapshot.toResponse();
+        }
+        changeStatus(ledgerId, voucherId, "VALIDATED", "SUBMITTED", actorId);
+        approval(ledgerId, voucherId, "SUBMIT", null, actorId);
+        VoucherSnapshot submittedSnapshot = validatedSnapshot.withStatusAndVersion("SUBMITTED", validatedSnapshot.version() + 1);
+        vouchers.recordRevision(ledgerId, voucherId, 3, "SUBMIT", actorId, null,
+                toJson(validatedSnapshot), toJson(submittedSnapshot));
+
+        String comment = "Automatically approved on save";
+        changeStatus(ledgerId, voucherId, "SUBMITTED", "APPROVED", actorId);
+        approval(ledgerId, voucherId, "APPROVE", comment, actorId);
+        VoucherSnapshot approvedSnapshot = submittedSnapshot.withStatusAndVersion("APPROVED", submittedSnapshot.version() + 1);
+        vouchers.recordRevision(ledgerId, voucherId, 4, "APPROVE", actorId, comment,
+                toJson(submittedSnapshot), toJson(approvedSnapshot));
+
+        vouchers.reclassifyAccountingRole(ledgerId, voucherId);
+        if (!vouchers.post(ledgerId, voucherId, "APPROVED", actorId)) {
+            throw problem(409, "VOUCHER_STATE_INVALID", "Invalid voucher state", "The voucher state has changed");
+        }
+        VoucherSnapshot postedSnapshot = approvedSnapshot.withStatusAndVersion("POSTED", approvedSnapshot.version() + 1);
+        vouchers.recordRevision(ledgerId, voucherId, 5, "POST", actorId, null,
+                toJson(approvedSnapshot), toJson(postedSnapshot));
+        List<BalanceProjectionService.ScopeKey> periodScope = scopesByPeriod.computeIfAbsent(
+                draftSnapshot.periodId(), ignored -> new ArrayList<>());
+        for (VoucherRepository.LineInsert line : insertedLines) {
+            periodScope.add(new BalanceProjectionService.ScopeKey(
+                    line.accountId(), line.dimensionCombinationId(), line.currency()));
+        }
+        return postedSnapshot.toResponse();
+    }
+
+    private BatchLookupCache preloadBatchCache(UUID ledgerId, List<BatchCreateItem> items) {
+        List<UUID> accountIds = items.stream()
+                .flatMap(item -> item.request().lines().stream())
+                .filter(line -> !isBlankLine(line) && line.accountId() != null)
+                .map(VoucherRequests.Line::accountId)
+                .distinct().toList();
+        Map<UUID, VoucherRepository.AccountControls> controlsByAccount = accountIds.isEmpty()
+                ? Map.of() : new HashMap<>(vouchers.accountControlsByAccounts(ledgerId, accountIds));
+        Set<UUID> activeAccounts = accountIds.isEmpty()
+                ? Set.of() : vouchers.activeAccountIds(ledgerId, accountIds);
+        Set<UUID> cashFlowIds = new HashSet<>();
+        Set<String> requestedDimensionBindings = new HashSet<>();
+        for (BatchCreateItem item : items) {
+            for (VoucherRequests.Line line : item.request().lines()) {
+                if (isBlankLine(line)) {
+                    continue;
+                }
+                if (line.cashFlowItemId() != null) {
+                    cashFlowIds.add(line.cashFlowItemId());
+                }
+                if (line.dimensions() != null) {
+                    for (VoucherRequests.Dimension dimension : line.dimensions()) {
+                        requestedDimensionBindings.add(dimension.dimensionTypeId() + ":" + dimension.dimensionValueId());
+                    }
+                }
+            }
+        }
+        controlsByAccount.values().stream()
+                .map(VoucherRepository.AccountControls::defaultCashFlowItemId)
+                .filter(Objects::nonNull).forEach(cashFlowIds::add);
+        Set<UUID> activeCashFlowItems = cashFlowIds.isEmpty()
+                ? Set.of() : vouchers.activeCashFlowItemIds(ledgerId, cashFlowIds);
+        Set<String> activeDimensionBindings = requestedDimensionBindings.isEmpty()
+                ? Set.of() : vouchers.activeDimensionBindings(ledgerId, requestedDimensionBindings);
+        CashFlowClassificationReader.Contract cashFlowContract = cashFlowPolicy.contract(ledgerId);
+        return new BatchLookupCache(controlsByAccount, activeAccounts, activeCashFlowItems,
+                activeDimensionBindings, new HashMap<>(), cashFlowContract, new HashMap<>(), new HashSet<>());
+    }
+
+    private LedgerContext resolveBatchLedgerContext(
+            UUID ledgerId, UUID requestedPeriodId, LocalDate voucherDate, BatchLookupCache cache) {
+        LedgerContext context = cache.contextsByDate().computeIfAbsent(voucherDate, date -> {
+            List<LedgerContext> matches = vouchers.findLedgerContextsByDate(ledgerId, date);
+            if (matches.isEmpty()) {
+                throw problem(422, "VOUCHER_PERIOD_NOT_FOUND", "Voucher period not found",
+                        "No accounting period contains the voucher date");
+            }
+            if (matches.size() > 1) {
+                throw problem(409, "ACCOUNTING_PERIOD_DATE_OVERLAP", "Accounting period configuration conflict",
+                        "More than one accounting period contains the voucher date");
+            }
+            return matches.getFirst();
+        });
+        if (requestedPeriodId != null && !requestedPeriodId.equals(context.periodId())) {
+            throw problem(422, "VOUCHER_PERIOD_DATE_MISMATCH", "Voucher period does not match date",
+                    "The supplied period does not contain the voucher date");
+        }
+        if (cache.lockedOpenPeriods().add(context.periodId())) {
+            balanceProjection.requireOpenPeriod(ledgerId, context.periodId());
+        }
+        return context;
+    }
+
+    private void ensureBatchPostable(
+            UUID ledgerId, UUID voucherId, List<VoucherRepository.LineInsert> insertedLines,
+            CashFlowClassificationReader.Contract contract) {
+        BigDecimal debit = BigDecimal.ZERO;
+        BigDecimal credit = BigDecimal.ZERO;
+        for (VoucherRepository.LineInsert line : insertedLines) {
+            if ("DEBIT".equals(line.side())) {
+                debit = debit.add(line.baseAmount());
+            } else {
+                credit = credit.add(line.baseAmount());
+            }
+        }
+        if (insertedLines.size() < 2 || debit.compareTo(credit) != 0) {
+            throw problem(422, "VOUCHER_NOT_BALANCED", "Voucher is not balanced",
+                    "A voucher needs at least two lines and equal debit and credit base amounts");
+        }
+        ensureControlsComplete(ledgerId, voucherId, List.of());
+        requireCashFlowClassificationForLines(contract, insertedLines);
+    }
+
+    private void requireCashFlowClassificationForLines(
+            CashFlowClassificationReader.Contract contract, List<VoucherRepository.LineInsert> lines) {
+        if (!contract.required() || contract.cashAccountLeafIds().isEmpty()) {
+            return;
+        }
+        List<VoucherRepository.LineInsert> cashLines = lines.stream()
+                .filter(line -> contract.cashAccountLeafIds().contains(line.accountId()))
+                .toList();
+        if (cashLines.isEmpty()) {
+            return;
+        }
+        boolean hasNonCashLine = lines.stream()
+                .anyMatch(line -> !contract.cashAccountLeafIds().contains(line.accountId()));
+        if (!hasNonCashLine) {
+            return;
+        }
+        Set<String> reportableCodes = contract.reportableItemCodes();
+        for (VoucherRepository.LineInsert line : cashLines) {
+            if (line.cashFlowItemId() == null) {
+                throw problem(422, "CASH_FLOW_CLASSIFICATION_REQUIRED", "现金流项目未分类",
+                        "第 " + line.lineNo() + " 行的现金收支必须选择详细的现金流项目");
+            }
+            CashFlowClassificationReader.CashFlowItemState item =
+                    contract.itemsById().get(line.cashFlowItemId());
+            if (item == null || !item.active()) {
+                throw problem(422, "CASH_FLOW_ITEM_NOT_REPORTABLE", "现金流项目不可用",
+                        "第 " + line.lineNo() + " 行使用的现金流项目已停用");
+            }
+            String code = item.code();
+            if (code == null || !reportableCodes.contains(code)) {
+                throw problem(422, "CASH_FLOW_ITEM_NOT_REPORTABLE", "现金流项目不可用",
+                        "第 " + line.lineNo() + " 行使用的现金流项目不在当前报表公式中"
+                                + (code == null ? "" : "：" + code));
+            }
+        }
+    }
+
     @Transactional
     @Override
     public VoucherResponses.Voucher submit(UUID actorId, UUID ledgerId, UUID voucherId) {
@@ -642,7 +877,7 @@ public class DefaultVoucherService implements VoucherService, GeneratedVoucherCo
         if (!vouchers.post(ledgerId, voucherId, requiredStatus, actorId)) {
             throw problem(409, "VOUCHER_STATE_INVALID", "Invalid voucher state", "The voucher state has changed");
         }
-        balanceProjection.publishVoucher(new BalanceProjectionService.VoucherEvent(
+        balanceProjection.applyVoucher(new BalanceProjectionService.VoucherEvent(
                 ledgerId, before.periodId(), voucherId, state.version() + 1,
                 BalanceProjectionService.EventType.POST, balanceEntries(before.lines(), BigDecimal.ONE),
                 balanceScope(ledgerId, before.lines())));
@@ -684,12 +919,6 @@ public class DefaultVoucherService implements VoucherService, GeneratedVoucherCo
         String beforeData = toJson(before);
         String afterData = toJson(VoucherDeletionTombstone.from(before));
         balanceProjection.requireOpenPeriod(ledgerId, before.periodId());
-        if ("POSTED".equals(state.status())) {
-            balanceProjection.publishVoucher(new BalanceProjectionService.VoucherEvent(
-                    ledgerId, before.periodId(), voucherId, state.version() + 1,
-                    BalanceProjectionService.EventType.UPDATE, balanceEntries(before.lines(), BigDecimal.ONE.negate()),
-                    balanceScope(ledgerId, before.lines())));
-        }
         vouchers.recordRevision(ledgerId, voucherId, vouchers.currentRevision(ledgerId, voucherId) + 1,
                 "DELETE", actorId, reason, beforeData, afterData);
         try {
@@ -699,6 +928,12 @@ public class DefaultVoucherService implements VoucherService, GeneratedVoucherCo
         } catch (DataIntegrityViolationException exception) {
             throw problem(409, "VOUCHER_REFERENCED_BY_BUSINESS_RECORD", "Voucher is still referenced",
                     "The owning business workflow must clear its voucher reference before deletion");
+        }
+        if ("POSTED".equals(state.status())) {
+            balanceProjection.applyVoucher(new BalanceProjectionService.VoucherEvent(
+                    ledgerId, before.periodId(), voucherId, state.version() + 1,
+                    BalanceProjectionService.EventType.UPDATE, balanceEntries(before.lines(), BigDecimal.ONE.negate()),
+                    balanceScope(ledgerId, before.lines())));
         }
         LOGGER.info("Voucher deleted: ledgerId={}, voucherId={}, actorId={}", ledgerId, voucherId, actorId);
     }
@@ -749,7 +984,7 @@ public class DefaultVoucherService implements VoucherService, GeneratedVoucherCo
         VoucherSnapshot after = snapshot(ledgerId, voucherId);
         audit(ledgerId, voucherId, "RESTORE_REVISION", actorId, "revision:" + revision, before, after);
         if ("POSTED".equals(state.status())) {
-            publishUpdate(ledgerId, voucherId, state.version() + 1, before, after);
+            applyBalanceUpdate(ledgerId, voucherId, state.version() + 1, before, after);
             return find(actorId, ledgerId, voucherId);
         }
         if ("DRAFT".equals(state.status())) {
@@ -786,20 +1021,20 @@ public class DefaultVoucherService implements VoucherService, GeneratedVoucherCo
         }).toList();
     }
 
-    private void publishUpdate(UUID ledgerId, UUID voucherId, long version,
-                               VoucherSnapshot before, VoucherSnapshot after) {
+    private void applyBalanceUpdate(UUID ledgerId, UUID voucherId, long version,
+                                    VoucherSnapshot before, VoucherSnapshot after) {
         if (before.periodId().equals(after.periodId())) {
-            balanceProjection.publishVoucher(new BalanceProjectionService.VoucherEvent(
+            balanceProjection.applyVoucher(new BalanceProjectionService.VoucherEvent(
                     ledgerId, after.periodId(), voucherId, version, BalanceProjectionService.EventType.UPDATE,
                     balanceDelta(before.lines(), after.lines()),
                     java.util.stream.Stream.concat(balanceScope(ledgerId, before.lines()).stream(),
                             balanceScope(ledgerId, after.lines()).stream()).distinct().toList()));
             return;
         }
-        balanceProjection.publishVoucher(new BalanceProjectionService.VoucherEvent(
+        balanceProjection.applyVoucher(new BalanceProjectionService.VoucherEvent(
                 ledgerId, before.periodId(), voucherId, version, BalanceProjectionService.EventType.UPDATE,
                 balanceEntries(before.lines(), BigDecimal.ONE.negate()), balanceScope(ledgerId, before.lines())));
-        balanceProjection.publishVoucher(new BalanceProjectionService.VoucherEvent(
+        balanceProjection.applyVoucher(new BalanceProjectionService.VoucherEvent(
                 ledgerId, after.periodId(), voucherId, version, BalanceProjectionService.EventType.UPDATE,
                 balanceEntries(after.lines(), BigDecimal.ONE), balanceScope(ledgerId, after.lines())));
     }
@@ -1072,10 +1307,31 @@ public class DefaultVoucherService implements VoucherService, GeneratedVoucherCo
         return new ApiProblemException(status, code, title, detail, false);
     }
 
+    private record BatchLookupCache(
+            Map<UUID, VoucherRepository.AccountControls> controlsByAccount,
+            Set<UUID> activeAccounts,
+            Set<UUID> activeCashFlowItems,
+            Set<String> activeDimensionBindings,
+            Map<String, DimensionCombinationStore.Resolved> combinations,
+            CashFlowClassificationReader.Contract cashFlowContract,
+            Map<LocalDate, LedgerContext> contextsByDate,
+            Set<UUID> lockedOpenPeriods) {
+    }
+
     private record VoucherSnapshot(UUID id, UUID ledgerId, UUID periodId, LocalDate voucherDate,
                                    String voucherType, String voucherNumber, String summary, String status,
                                    boolean approvalRequired, long version, String sourceType, UUID sourceId,
                                    List<VoucherLineSnapshot> lines) {
+        private VoucherSnapshot withStatusAndVersion(String nextStatus, long nextVersion) {
+            return new VoucherSnapshot(id, ledgerId, periodId, voucherDate, voucherType, voucherNumber,
+                    summary, nextStatus, approvalRequired, nextVersion, sourceType, sourceId, lines);
+        }
+
+        private VoucherResponses.Voucher toResponse() {
+            return new VoucherResponses.Voucher(id, ledgerId, periodId, voucherDate, voucherType, voucherNumber,
+                    summary, status, approvalRequired, version,
+                    lines.stream().map(VoucherLineSnapshot::toResponse).toList(), sourceType, sourceId);
+        }
     }
 
     private record VoucherDeletionTombstone(boolean deleted, UUID id, UUID ledgerId, String status,
@@ -1094,6 +1350,11 @@ public class DefaultVoucherService implements VoucherService, GeneratedVoucherCo
             return new VoucherLineSnapshot(line.id(), line.lineNo(), line.accountId(), line.side(), line.currency(),
                     line.originalAmount(), line.exchangeRate(), line.baseAmount(), line.summary(),
                     line.cashFlowItemId(), line.quantity(), line.unitPrice(), line.dimensions());
+        }
+
+        private VoucherResponses.Line toResponse() {
+            return new VoucherResponses.Line(id, lineNo, accountId, side, currency, originalAmount, exchangeRate,
+                    baseAmount, summary, cashFlowItemId, quantity, unitPrice, dimensions);
         }
     }
 }

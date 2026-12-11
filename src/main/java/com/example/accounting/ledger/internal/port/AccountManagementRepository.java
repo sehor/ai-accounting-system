@@ -50,6 +50,8 @@ public interface AccountManagementRepository {
 
     boolean delete(UUID ledgerId, UUID accountId, long expectedVersion);
 
+    boolean clearAppliedBalanceProjectionScopes(UUID ledgerId, UUID accountId);
+
     boolean hasVoucherLines(UUID ledgerId, UUID accountId);
 
     boolean hasOpeningBalances(UUID ledgerId, UUID accountId);

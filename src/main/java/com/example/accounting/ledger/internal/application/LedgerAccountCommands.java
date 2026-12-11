@@ -159,6 +159,10 @@ public class LedgerAccountCommands {
                     "The account is referenced by " + reference);
         });
         try {
+            if (!accounts.clearAppliedBalanceProjectionScopes(ledgerId, accountId)) {
+                throw problem(409, "ACCOUNT_BALANCE_PROJECTION_PENDING", "Account cannot be deleted",
+                        "The account is referenced by balance projection events that are not fully applied");
+            }
             if (!accounts.delete(ledgerId, accountId, expectedVersion)) {
                 throw problem(409, "ACCOUNT_DELETE_CONFLICT", "Account cannot be deleted",
                         "The account acquired a reference or changed before deletion");

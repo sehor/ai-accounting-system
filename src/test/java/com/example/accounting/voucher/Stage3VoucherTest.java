@@ -380,13 +380,9 @@ class Stage3VoucherTest {
         assertThat(after.path("sourceType").isNull()).isTrue();
         assertThat(after.path("sourceId").isNull()).isTrue();
         assertThat(jdbcTemplate.queryForObject("""
-                select line.period_debit_delta
-                from balance_projection_event event
-                join balance_projection_event_line line on line.event_id = event.id
-                where event.ledger_id = ? and event.aggregate_id = ? and event.event_type = 'UPDATE'
-                  and line.account_id = ?
-                """, BigDecimal.class, ledgerId, voucher.id(), controlled.id()))
-                .isEqualByComparingTo("-1.00");
+                select count(*) from account_period_balance where ledger_id = ? and account_id = ?
+                """, Long.class, ledgerId, controlled.id())).isZero();
+        assertThat(updateEventCount(ledgerId, voucher.id())).isZero();
     }
 
     @Test

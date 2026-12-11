@@ -417,7 +417,11 @@ class VoucherAccountControlsIntegrationTest {
         assertThat(jdbc.queryForObject(
                 "select count(*) from voucher where ledger_id = ? and deleted_at is null",
                 Long.class, ledgerId)).isEqualTo(1L);
-        assertThat(projectionEventCount(ledgerId, first.id())).isEqualTo(1L);
+        assertThat(projectionEventCount(ledgerId, first.id())).isZero();
+        assertThat(jdbc.queryForObject("""
+                select period_debit_base from account_period_balance
+                where ledger_id = ? and period_id = ? and account_id = ?
+                """, BigDecimal.class, ledgerId, periodId, cash.id())).isEqualByComparingTo("88");
         assertThat(vouchers.listRevisions(owner, ledgerId, first.id()))
                 .extracting(VoucherResponses.Revision::action)
                 .containsExactly("CREATE", "VALIDATE", "SUBMIT", "APPROVE", "POST");

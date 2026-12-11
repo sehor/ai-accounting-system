@@ -1,5 +1,6 @@
 package com.example.accounting.reporting.internal.persistence;
 
+import com.example.accounting.shared.balance.BalanceProjectionService;
 import com.example.accounting.shared.json.ApplicationJsonConfiguration;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Qualifier;
@@ -39,18 +40,7 @@ public class LocalBalanceSnapshotRebuilder {
     }
 
     public int rebuild(UUID ledgerId, UUID periodId, long applied, long enqueued) {
-        boolean chainReady = Boolean.TRUE.equals(jdbc.queryForObject("""
-                select not exists (
-                    select 1 from accounting_period p left join balance_projection_state s
-                      on s.ledger_id = p.ledger_id and s.period_id = p.id
-                    where p.ledger_id = ? and p.period_code < (
-                        select period_code from accounting_period where ledger_id = ? and id = ?)
-                      and (s.period_id is null or s.status <> 'READY'
-                           or coalesce(s.last_enqueued_event_id,0) <> coalesce(s.last_applied_event_id,0)))
-                """, Boolean.class, ledgerId, ledgerId, periodId));
-        if (!chainReady) {
-            throw recoveryRequired("Preceding projection chain is not ready");
-        }
+        assertPrecedingChainReady(ledgerId, periodId);
         List<Map<String, Object>> keys = jdbc.query("""
                 select distinct k.account_id, k.dimension_combination_id, k.currency
                 from balance_projection_event e
@@ -64,6 +54,39 @@ public class LocalBalanceSnapshotRebuilder {
         if (keys.isEmpty()) {
             throw recoveryRequired("Pending event scope is missing");
         }
+        return rebuildSerializedScope(ledgerId, periodId, keys);
+    }
+
+    public int rebuildWithScope(UUID ledgerId, UUID periodId, List<BalanceProjectionService.ScopeKey> scopeKeys) {
+        assertPrecedingChainReady(ledgerId, periodId);
+        List<Map<String, Object>> keys = scopeKeys.stream().distinct()
+                .map(key -> Map.<String, Object>of(
+                        "account_id", key.accountId().toString(),
+                        "combination_id", key.combinationId().toString(),
+                        "currency", key.currency()))
+                .toList();
+        if (keys.isEmpty()) {
+            return 0;
+        }
+        return rebuildSerializedScope(ledgerId, periodId, keys);
+    }
+
+    private void assertPrecedingChainReady(UUID ledgerId, UUID periodId) {
+        boolean chainReady = Boolean.TRUE.equals(jdbc.queryForObject("""
+                select not exists (
+                    select 1 from accounting_period p left join balance_projection_state s
+                      on s.ledger_id = p.ledger_id and s.period_id = p.id
+                    where p.ledger_id = ? and p.period_code < (
+                        select period_code from accounting_period where ledger_id = ? and id = ?)
+                      and (s.period_id is null or s.status <> 'READY'
+                           or coalesce(s.last_enqueued_event_id,0) <> coalesce(s.last_applied_event_id,0)))
+                """, Boolean.class, ledgerId, ledgerId, periodId));
+        if (!chainReady) {
+            throw recoveryRequired("Preceding projection chain is not ready");
+        }
+    }
+
+    private int rebuildSerializedScope(UUID ledgerId, UUID periodId, List<Map<String, Object>> keys) {
         String scope;
         try {
             scope = mapper.writeValueAsString(keys);

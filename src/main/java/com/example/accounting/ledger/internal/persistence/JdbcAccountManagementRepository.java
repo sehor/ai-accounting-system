@@ -274,6 +274,32 @@ public class JdbcAccountManagementRepository implements AccountManagementReposit
     }
 
     @Override
+    public boolean clearAppliedBalanceProjectionScopes(UUID ledgerId, UUID accountId) {
+        // The ledger command lock serializes this with enqueuing and applying projections.
+        jdbc.update("""
+                delete from balance_projection_event_scope scope
+                using balance_projection_event event, accounting_period source
+                where event.ledger_id = ? and scope.account_id = ?
+                  and scope.event_id = event.id and scope.ledger_id = event.ledger_id
+                  and source.ledger_id = event.ledger_id and source.id = event.period_id
+                  and not exists (
+                      select 1 from accounting_period target
+                      left join balance_projection_state state
+                        on state.ledger_id = target.ledger_id and state.period_id = target.id
+                      where target.ledger_id = source.ledger_id and target.period_code >= source.period_code
+                        and (state.period_id is null or state.status <> 'READY'
+                             or coalesce(state.last_applied_event_id, 0) < event.id))
+                """, ledgerId, accountId);
+        return Boolean.TRUE.equals(jdbc.queryForObject("""
+                select not exists (
+                    select 1 from balance_projection_event event
+                    join balance_projection_event_scope scope
+                      on scope.event_id = event.id and scope.ledger_id = event.ledger_id
+                    where event.ledger_id = ? and scope.account_id = ?)
+                """, Boolean.class, ledgerId, accountId));
+    }
+
+    @Override
     public boolean hasVoucherLines(UUID ledgerId, UUID accountId) {
         return Boolean.TRUE.equals(jdbc.queryForObject("""
                 select exists (

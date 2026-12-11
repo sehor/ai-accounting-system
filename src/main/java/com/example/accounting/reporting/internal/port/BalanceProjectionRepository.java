@@ -3,6 +3,7 @@ package com.example.accounting.reporting.internal.port;
 import com.example.accounting.shared.balance.BalanceProjectionService;
 import java.util.UUID;
 import java.util.List;
+import java.util.Map;
 import java.time.OffsetDateTime;
 import com.example.accounting.reporting.ReportResponses;
 import com.example.accounting.reporting.PeriodRange;
@@ -10,7 +11,11 @@ import java.math.BigDecimal;
 
 public interface BalanceProjectionRepository {
 
-    void appendVoucherEvent(BalanceProjectionService.VoucherEvent event);
+    void requireReadyForVoucherWrite(UUID ledgerId);
+
+    void applyVoucher(BalanceProjectionService.VoucherEvent event);
+
+    void applyVoucherBatch(UUID ledgerId, Map<UUID, List<BalanceProjectionService.ScopeKey>> scopesByPeriod);
 
     void appendOpeningBalanceEvent(BalanceProjectionService.OpeningBalanceEvent event);
 

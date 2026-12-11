@@ -13,6 +13,11 @@ public interface VoucherService {
     VoucherResponses.Voucher createAgentDraft(UUID actorId, UUID ledgerId, VoucherRequests.Create request,
                                               String idempotencyKey);
 
+    List<VoucherResponses.Voucher> createBatch(UUID actorId, UUID ledgerId, List<BatchCreateItem> items);
+
+    record BatchCreateItem(VoucherRequests.Create request, String idempotencyKey) {
+    }
+
     VoucherResponses.Voucher update(UUID actorId, UUID ledgerId, UUID voucherId, VoucherRequests.Update request);
 
     List<VoucherResponses.Voucher> list(UUID actorId, UUID ledgerId);
