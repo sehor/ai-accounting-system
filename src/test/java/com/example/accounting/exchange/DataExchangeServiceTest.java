@@ -116,11 +116,14 @@ class DataExchangeServiceTest {
                 actorId, ledgerId, "native", workbook.length, new ByteArrayInputStream(workbook));
 
         assertThat(result).isEqualTo(new KingdeeExchange.ImportResult(1, 3));
+        verifyNoInteractions(ledgers);
         @SuppressWarnings("unchecked")
-        ArgumentCaptor<List<VoucherService.BatchCreateItem>> itemsCaptor = ArgumentCaptor.forClass(List.class);
-        verify(vouchers).createBatch(eq(actorId), eq(ledgerId), itemsCaptor.capture());
-        assertThat(itemsCaptor.getValue()).hasSize(1);
-        VoucherService.BatchCreateItem item = itemsCaptor.getValue().getFirst();
+        ArgumentCaptor<java.util.function.Supplier<List<VoucherService.BatchCreateItem>>> supplierCaptor =
+                ArgumentCaptor.forClass(java.util.function.Supplier.class);
+        verify(vouchers).createBatch(eq(actorId), eq(ledgerId), supplierCaptor.capture());
+        List<VoucherService.BatchCreateItem> batchItems = supplierCaptor.getValue().get();
+        assertThat(batchItems).hasSize(1);
+        VoucherService.BatchCreateItem item = batchItems.getFirst();
         assertThat(item.idempotencyKey()).isEqualTo("native:1");
         VoucherRequests.Create request = item.request();
         assertThat(request.voucherType()).isEqualTo("记");
@@ -147,13 +150,16 @@ class DataExchangeServiceTest {
         }
 
         assertThat(result).isEqualTo(new KingdeeExchange.ImportResult(12, 29));
+        verifyNoInteractions(ledgers);
         @SuppressWarnings("unchecked")
-        ArgumentCaptor<List<VoucherService.BatchCreateItem>> itemsCaptor = ArgumentCaptor.forClass(List.class);
-        verify(vouchers).createBatch(eq(actorId), eq(ledgerId), itemsCaptor.capture());
+        ArgumentCaptor<java.util.function.Supplier<List<VoucherService.BatchCreateItem>>> supplierCaptor =
+                ArgumentCaptor.forClass(java.util.function.Supplier.class);
+        verify(vouchers).createBatch(eq(actorId), eq(ledgerId), supplierCaptor.capture());
+        List<VoucherService.BatchCreateItem> batchItems = supplierCaptor.getValue().get();
         verify(ledgers, times(1)).periodId(ledgerId, "2026-06");
-        assertThat(itemsCaptor.getValue()).hasSize(12);
-        assertThat(itemsCaptor.getValue().getFirst().idempotencyKey()).isEqualTo("upload-1:1");
-        VoucherRequests.Create first = itemsCaptor.getValue().getFirst().request();
+        assertThat(batchItems).hasSize(12);
+        assertThat(batchItems.getFirst().idempotencyKey()).isEqualTo("upload-1:1");
+        VoucherRequests.Create first = batchItems.getFirst().request();
         assertThat(first.voucherDate()).isEqualTo(LocalDate.of(2026, 6, 1));
         assertThat(first.voucherType()).isEqualTo("记");
         assertThat(first.voucherNumber()).isEqualTo("504");

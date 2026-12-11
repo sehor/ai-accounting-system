@@ -15,6 +15,9 @@ public interface VoucherService {
 
     List<VoucherResponses.Voucher> createBatch(UUID actorId, UUID ledgerId, List<BatchCreateItem> items);
 
+    List<VoucherResponses.Voucher> createBatch(UUID actorId, UUID ledgerId,
+                                               java.util.function.Supplier<List<BatchCreateItem>> itemsSupplier);
+
     record BatchCreateItem(VoucherRequests.Create request, String idempotencyKey) {
     }
 

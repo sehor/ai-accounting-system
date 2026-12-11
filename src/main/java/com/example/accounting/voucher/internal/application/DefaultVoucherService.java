@@ -114,13 +114,21 @@ public class DefaultVoucherService implements VoucherService, GeneratedVoucherCo
     @Transactional
     @Override
     public List<VoucherResponses.Voucher> createBatch(UUID actorId, UUID ledgerId, List<BatchCreateItem> items) {
+        return createBatch(actorId, ledgerId, () -> items);
+    }
+
+    @Transactional
+    @Override
+    public List<VoucherResponses.Voucher> createBatch(UUID actorId, UUID ledgerId,
+                                                      java.util.function.Supplier<List<BatchCreateItem>> itemsSupplier) {
         Set<LedgerRole> roles = Set.of(LedgerRole.OWNER, LedgerRole.EDITOR);
         requireCommandRole(actorId, ledgerId, roles);
-        balanceProjection.requireReadyForVoucherWrite(ledgerId);
+        List<BatchCreateItem> items = itemsSupplier == null ? List.of() : itemsSupplier.get();
         if (items == null || items.isEmpty()) {
             return List.of();
         }
-        BatchLookupCache cache = preloadBatchCache(ledgerId, items);
+        BatchLookupCache cache = null;
+        boolean projectionGuardChecked = false;
         List<VoucherResponses.Voucher> created = new ArrayList<>(items.size());
         Map<UUID, List<BalanceProjectionService.ScopeKey>> scopesByPeriod = new LinkedHashMap<>();
         for (BatchCreateItem item : items) {
@@ -143,6 +151,13 @@ public class DefaultVoucherService implements VoucherService, GeneratedVoucherCo
                     created.add(find(actorId, ledgerId, existing.voucherId()));
                     continue;
                 }
+            }
+            if (!projectionGuardChecked) {
+                balanceProjection.requireReadyForVoucherWrite(ledgerId);
+                projectionGuardChecked = true;
+            }
+            if (cache == null) {
+                cache = preloadBatchCache(ledgerId, items);
             }
             LedgerContext context = resolveBatchLedgerContext(ledgerId, request.periodId(), request.voucherDate(), cache);
             UUID periodId = context.periodId();

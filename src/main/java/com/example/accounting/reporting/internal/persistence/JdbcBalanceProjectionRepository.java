@@ -157,6 +157,7 @@ public class JdbcBalanceProjectionRepository implements BalanceProjectionReposit
         List<PeriodSummary> affectedPeriods = periods.subList(earliestIndex, periods.size());
         UUID earliestPeriodId = affectedPeriods.getFirst().id();
         String earliestPeriodCode = affectedPeriods.getFirst().periodCode();
+        String lastPeriodCode = affectedPeriods.getLast().periodCode();
 
         boolean hasPendingQueue = Boolean.TRUE.equals(jdbc.queryForObject("""
                 select exists (
@@ -166,8 +167,11 @@ public class JdbcBalanceProjectionRepository implements BalanceProjectionReposit
                 """, Boolean.class, ledgerId));
         if (hasPendingQueue) {
             LockedApplyOutcome pendingOutcome = applyLockedLedgerInternal(ledgerId, Integer.MAX_VALUE, false);
-            if (pendingOutcome.fullRebuild() && pendingOutcome.rebuiltFromPeriodCode() != null
-                    && pendingOutcome.rebuiltFromPeriodCode().compareTo(earliestPeriodCode) <= 0) {
+            if (pendingOutcome.fullRebuild()
+                    && pendingOutcome.rebuiltFromPeriodCode() != null
+                    && pendingOutcome.rebuiltThroughPeriodCode() != null
+                    && pendingOutcome.rebuiltFromPeriodCode().compareTo(earliestPeriodCode) <= 0
+                    && pendingOutcome.rebuiltThroughPeriodCode().compareTo(lastPeriodCode) >= 0) {
                 return;
             }
         }
@@ -600,7 +604,7 @@ public class JdbcBalanceProjectionRepository implements BalanceProjectionReposit
                 order by p.period_code limit 1
                 """, rs -> rs.next() ? rs.getObject(1, UUID.class) : null, ledgerId);
         if (sourcePeriodId == null) {
-            return new LockedApplyOutcome(new BalanceProjectionRepository.BatchResult(false, 0, 0), false, null);
+            return new LockedApplyOutcome(new BalanceProjectionRepository.BatchResult(false, 0, 0), false, null, null);
         }
         UUID throughPeriodId = legacyTail ? jdbc.query("""
                 select id from accounting_period where ledger_id = ? order by period_code desc limit 1
@@ -624,7 +628,7 @@ public class JdbcBalanceProjectionRepository implements BalanceProjectionReposit
                     return value;
                 }, ledgerId, ledgerId, sourcePeriodId, ledgerId, Math.max(1, maxPeriods));
         if (throughPeriodId == null) {
-            return new LockedApplyOutcome(new BalanceProjectionRepository.BatchResult(false, 0, 0), false, null);
+            return new LockedApplyOutcome(new BalanceProjectionRepository.BatchResult(false, 0, 0), false, null, null);
         }
         // Only explicit initialization may use the full rebuilder. A LEGACY event cannot
         // supply deleted/replaced keys and must be recovered by an explicit rebuild job.
@@ -708,9 +712,12 @@ public class JdbcBalanceProjectionRepository implements BalanceProjectionReposit
         String rebuiltFromPeriodCode = jdbc.queryForObject(
                 "select period_code from accounting_period where ledger_id = ? and id = ?",
                 String.class, ledgerId, rebuilt.sourcePeriodId());
+        String rebuiltThroughPeriodCode = jdbc.queryForObject(
+                "select period_code from accounting_period where ledger_id = ? and id = ?",
+                String.class, ledgerId, throughPeriodId);
         return new LockedApplyOutcome(
                 new BalanceProjectionRepository.BatchResult(true, processedPeriods, rebuilt.totalRows()),
-                fullRebuild, rebuiltFromPeriodCode);
+                fullRebuild, rebuiltFromPeriodCode, rebuiltThroughPeriodCode);
     }
 
     @Override
@@ -1047,7 +1054,8 @@ public class JdbcBalanceProjectionRepository implements BalanceProjectionReposit
     }
 
     private record LockedApplyOutcome(BalanceProjectionRepository.BatchResult result,
-                                      boolean fullRebuild, String rebuiltFromPeriodCode) {
+                                      boolean fullRebuild, String rebuiltFromPeriodCode,
+                                      String rebuiltThroughPeriodCode) {
     }
 
 }

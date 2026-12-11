@@ -471,6 +471,216 @@ class RollingBalanceProjectionIntegrationTest {
         assertBalance(ledgerId, "2026-03", account(ledgerId, "1122"), "350", "0", "350", "0");
     }
 
+    @Test
+    void kingdeeImportResolvesAccountCodesUnderLedgerLockWhenAccountCodeChangesConcurrently() throws Exception {
+        UUID actorId = UUID.randomUUID();
+        UUID ledgerId = ledgers.create(new CurrentUserResolver.ResolvedUser(
+                        actorId, "kingdee-race", actorId.toString()),
+                new LedgerRequests.Create("kingdee code race", "SME", "v1", "CNY",
+                        LocalDate.of(2026, 1, 1), false)).id();
+        UUID arParent = account(ledgerId, "1122");
+        LedgerResponses.Account original = ledgers.createAccount(actorId, ledgerId,
+                new LedgerRequests.AccountCreate("112201", "Original 112201", "CURRENT_ASSET", "DEBIT",
+                        arParent, false, null, false, null, List.of()));
+        byte[] workbook = kingdeeWorkbook(List.of(
+                new String[]{"2026-01-15", "记", "1", "1", "竞态测试", "112201", "180", "", "CNY", "1"},
+                new String[]{"2026-01-15", "记", "1", "2", "竞态测试", "2202", "", "180", "CNY", "1"}));
+
+        var executor = java.util.concurrent.Executors.newSingleThreadExecutor();
+        var importerStarted = new java.util.concurrent.CountDownLatch(1);
+        UUID replacementId;
+        try {
+            java.util.concurrent.Future<KingdeeExchange.ImportResult> importFuture;
+            try (var connection = jdbc.getDataSource().getConnection()) {
+                connection.setAutoCommit(false);
+                var holder = new JdbcTemplate(new org.springframework.jdbc.datasource.SingleConnectionDataSource(connection, true));
+                holder.queryForObject("select id from ledger where id = ? for no key update", UUID.class, ledgerId);
+                importFuture = executor.submit(() -> {
+                    importerStarted.countDown();
+                    return kingdeeExchange.importKingdee(actorId, ledgerId, "race-import", workbook.length,
+                            new ByteArrayInputStream(workbook));
+                });
+                assertThat(importerStarted.await(5, java.util.concurrent.TimeUnit.SECONDS)).isTrue();
+                // Wait briefly so parseWorkbook completes lock-free and createBatch waits on the ledger lock.
+                Thread.sleep(250);
+                // Rename original 112201 -> 112202 and create a fresh 112201 inside the holding transaction.
+                holder.update("update ledger_account set code = '112202', version = version + 1 where ledger_id = ? and id = ?",
+                        ledgerId, original.id());
+                replacementId = UUID.randomUUID();
+                holder.update("""
+                        insert into ledger_account (id, ledger_id, code, name, category, normal_balance,
+                            parent_id, level, standard_account_key, is_template, cash_flow_required, quantity_enabled)
+                        values (?, ?, '112201', 'Replacement 112201', 'CURRENT_ASSET', 'DEBIT',
+                            ?, 2, 'ASSET.ACCOUNTS_RECEIVABLE', false, false, false)
+                        """, replacementId, ledgerId, arParent);
+                connection.commit();
+            }
+            KingdeeExchange.ImportResult imported = importFuture.get(15, java.util.concurrent.TimeUnit.SECONDS);
+            assertThat(imported).isEqualTo(new KingdeeExchange.ImportResult(1, 2));
+        } finally {
+            executor.shutdownNow();
+        }
+        // Must have posted to the replacement 112201, NOT the renamed 112202.
+        assertBalance(ledgerId, "2026-01", replacementId, "0", "0", "180", "0");
+        assertThat(jdbc.queryForObject("""
+                select count(*) from account_period_balance where ledger_id = ? and account_id = ?
+                """, Long.class, ledgerId, original.id())).isZero();
+    }
+
+    @Test
+    void idempotentBatchRetrySucceedsDuringActiveRebuildWhileNewBatchIsBlocked() {
+        UUID actorId = UUID.randomUUID();
+        UUID ledgerId = ledgers.create(new CurrentUserResolver.ResolvedUser(
+                        actorId, "batch-retry-rebuild", actorId.toString()),
+                new LedgerRequests.Create("batch retry during rebuild", "SME", "v1", "CNY",
+                        LocalDate.of(2026, 1, 1), false)).id();
+        UUID january = period(ledgerId, "2026-01");
+        UUID cash = account(ledgerId, "1001");
+        UUID capital = account(ledgerId, "3001");
+        var first = new VoucherService.BatchCreateItem(
+                new VoucherRequests.Create(january, LocalDate.of(2026, 1, 10), "记", "1", "First",
+                        List.of(line(cash, "DEBIT", "60"), line(capital, "CREDIT", "60"))),
+                "retry-rebuild:1");
+        var second = new VoucherService.BatchCreateItem(
+                new VoucherRequests.Create(january, LocalDate.of(2026, 1, 11), "记", "2", "Second",
+                        List.of(line(cash, "DEBIT", "40"), line(capital, "CREDIT", "40"))),
+                "retry-rebuild:2");
+        List<VoucherResponses.Voucher> committed = vouchers.createBatch(actorId, ledgerId, List.of(first, second));
+        assertThat(committed).hasSize(2);
+
+        rebuilds.request(actorId, ledgerId, new BalanceRebuildRequests.Create("2026-01", "2026-01", "Active rebuild"));
+
+        // Full idempotent retry returns existing vouchers without hitting 409.
+        List<VoucherResponses.Voucher> retried = vouchers.createBatch(actorId, ledgerId, List.of(first, second));
+        assertThat(retried).extracting(VoucherResponses.Voucher::id)
+                .containsExactlyElementsOf(committed.stream().map(VoucherResponses.Voucher::id).toList());
+
+        // Mixed batch with a new voucher is rejected atomically with 409 and writes nothing.
+        var third = new VoucherService.BatchCreateItem(
+                new VoucherRequests.Create(january, LocalDate.of(2026, 1, 12), "记", "3", "Third",
+                        List.of(line(cash, "DEBIT", "10"), line(capital, "CREDIT", "10"))),
+                "retry-rebuild:3");
+        assertThatThrownBy(() -> vouchers.createBatch(actorId, ledgerId, List.of(first, third)))
+                .isInstanceOfSatisfying(ApiProblemException.class,
+                        error -> assertThat(error.code()).isEqualTo("BALANCE_PROJECTION_REBUILDING"));
+        assertThat(vouchers.list(actorId, ledgerId)).hasSize(2);
+    }
+
+    @Test
+    void pendingInitializeEndingBeforeModifiedPeriodDoesNotSkipLaterPeriodRecompute() {
+        UUID actorId = UUID.randomUUID();
+        UUID ledgerId = ledgers.create(new CurrentUserResolver.ResolvedUser(
+                        actorId, "partial-init-tail", actorId.toString()),
+                new LedgerRequests.Create("partial init tail", "SME", "v1", "CNY",
+                        LocalDate.of(2026, 1, 1), false)).id();
+        UUID january = period(ledgerId, "2026-01");
+        UUID april = period(ledgerId, "2026-04");
+        UUID cash = account(ledgerId, "1001");
+        UUID capital = account(ledgerId, "3001");
+
+        // Simulate a legacy pending INITIALIZE event whose pending watermark only covers 2026-01..2026-03.
+        long initEventId = jdbc.queryForObject("""
+                insert into balance_projection_event
+                    (ledger_id, period_id, aggregate_type, aggregate_id, aggregate_version, event_type, scope_mode)
+                values (?, ?, 'OPENING_BALANCE', ?, 1, 'OPENING_CONFIRM', 'INITIALIZE') returning id
+                """, Long.class, ledgerId, january, UUID.randomUUID());
+        jdbc.update("""
+                update balance_projection_state s
+                set last_enqueued_event_id = ?,
+                    last_applied_event_id = case when p.period_code <= '2026-03' then 0 else ? end,
+                    status = 'READY'
+                from accounting_period p
+                where s.ledger_id = ? and p.ledger_id = s.ledger_id and p.id = s.period_id
+                """, initEventId, initEventId, ledgerId);
+
+        // Posting in 2026-04 must NOT return early after draining 2026-01..2026-03.
+        vouchers.create(actorId, ledgerId, new VoucherRequests.Create(
+                april, LocalDate.of(2026, 4, 15), "记", "1", "April after partial init",
+                List.of(line(cash, "DEBIT", "88"), line(capital, "CREDIT", "88"))));
+
+        assertBalance(ledgerId, "2026-04", cash, "0", "0", "88", "0");
+        assertBalance(ledgerId, "2026-12", cash, "88", "0", "88", "0");
+    }
+
+    @Test
+    void largeBatchCrossingFullRangeThresholdMatchesSingleCreateAcrossPeriodsDimensionsAndCurrencies() {
+        UUID actorId = UUID.randomUUID();
+        UUID singleLedger = ledgers.create(new CurrentUserResolver.ResolvedUser(
+                        actorId, "full-range-single", actorId.toString()),
+                new LedgerRequests.Create("full range single", "SME", "v1", "CNY",
+                        LocalDate.of(2026, 1, 1), false)).id();
+        UUID batchLedger = ledgers.create(new CurrentUserResolver.ResolvedUser(
+                        actorId, "full-range-batch", actorId.toString()),
+                new LedgerRequests.Create("full range batch", "SME", "v1", "CNY",
+                        LocalDate.of(2026, 1, 1), false)).id();
+
+        var singleRequests = createThresholdCrossingRequests(actorId, singleLedger);
+        var batchRequests = createThresholdCrossingRequests(actorId, batchLedger);
+
+        for (int i = 0; i < singleRequests.size(); i++) {
+            vouchers.create(actorId, singleLedger, singleRequests.get(i), "fr:" + i);
+        }
+        List<VoucherService.BatchCreateItem> batchItems = java.util.stream.IntStream.range(0, batchRequests.size())
+                .mapToObj(i -> new VoucherService.BatchCreateItem(batchRequests.get(i), "fr:" + i))
+                .toList();
+        vouchers.createBatch(actorId, batchLedger, batchItems);
+
+        for (String month : List.of("2026-01", "2026-02", "2026-03", "2026-06", "2026-12")) {
+            assertThat(accountBalanceSnapshot(batchLedger, month))
+                    .isEqualTo(accountBalanceSnapshot(singleLedger, month));
+            assertThat(dimensionBalanceSnapshot(batchLedger, month))
+                    .isEqualTo(dimensionBalanceSnapshot(singleLedger, month));
+        }
+    }
+
+    private List<VoucherRequests.Create> createThresholdCrossingRequests(UUID actorId, UUID ledgerId) {
+        UUID arParent = account(ledgerId, "1122");
+        UUID apParent = account(ledgerId, "2202");
+        LedgerResponses.DimensionType customer = customerType(actorId, ledgerId);
+        LedgerResponses.DimensionValue customerA = ledgers.createDimensionValue(actorId, ledgerId,
+                customer.id(), new LedgerRequests.DimensionValueCreate("FR-A", "大批量客户A"));
+        LedgerResponses.DimensionValue customerB = ledgers.createDimensionValue(actorId, ledgerId,
+                customer.id(), new LedgerRequests.DimensionValueCreate("FR-B", "大批量客户B"));
+
+        // 21 AR children + 21 AP children = 42 distinct leaf accounts (> FULL_REBUILD_MIN_DISTINCT_ACCOUNTS = 40).
+        List<UUID> arLeaves = new java.util.ArrayList<>();
+        List<UUID> apLeaves = new java.util.ArrayList<>();
+        for (int i = 1; i <= 21; i++) {
+            List<LedgerRequests.DimensionRequirement> reqs = i <= 3
+                    ? List.of(new LedgerRequests.DimensionRequirement(customer.id(), true))
+                    : List.of();
+            arLeaves.add(ledgers.createAccount(actorId, ledgerId,
+                    new LedgerRequests.AccountCreate(String.format("1122%02d", i), "应收" + i,
+                            "CURRENT_ASSET", "DEBIT", arParent, false, null, false, null, reqs)).id());
+            apLeaves.add(ledgers.createAccount(actorId, ledgerId,
+                    new LedgerRequests.AccountCreate(String.format("2202%02d", i), "应付" + i,
+                            "CURRENT_LIABILITY", "CREDIT", apParent, false, null, false, null, List.of())).id());
+        }
+        List<String> months = List.of("2026-01", "2026-03", "2026-06");
+        List<VoucherRequests.Create> requests = new java.util.ArrayList<>();
+        for (int i = 0; i < 21; i++) {
+            String month = months.get(i % months.size());
+            UUID pId = period(ledgerId, month);
+            LocalDate date = LocalDate.parse(month + "-10").plusDays(i % 10);
+            UUID ar = arLeaves.get(i);
+            UUID ap = apLeaves.get(i);
+            if (i < 3) {
+                LedgerResponses.DimensionValue cust = i % 2 == 0 ? customerA : customerB;
+                String currency = i == 0 ? "USD" : "CNY";
+                String orig = i == 0 ? "15" : "105";
+                String rate = i == 0 ? "7" : "1";
+                requests.add(new VoucherRequests.Create(pId, date, "记", String.valueOf(i + 1), "Dim " + i,
+                        List.of(dimensionLine(ar, "DEBIT", currency, orig, rate, cust),
+                                line(ap, "CREDIT", "105"))));
+            } else {
+                String amt = String.valueOf(50 + i * 5);
+                requests.add(new VoucherRequests.Create(pId, date, "记", String.valueOf(i + 1), "Leaf " + i,
+                        List.of(line(ar, "DEBIT", amt), line(ap, "CREDIT", amt))));
+            }
+        }
+        return requests;
+    }
+
     private List<VoucherRequests.Create> createDimensionSampleRequests(UUID actorId, UUID ledgerId) {
         UUID january = period(ledgerId, "2026-01");
         UUID february = period(ledgerId, "2026-02");

@@ -68,27 +68,34 @@ public class KingdeeExchange {
             throw problem(400, "IDEMPOTENCY_KEY_INVALID", "Invalid idempotency key",
                     "The idempotency key must not exceed 120 characters");
         }
-        // Parse Excel outside any database transaction or ledger write lock.
+        // Parse Excel outside any database transaction or ledger write lock,
+        // then resolve account/period codes inside the ledger lock to prevent code-rename races.
         long startNanos = System.nanoTime();
         RawParsedWorkbook raw = parseWorkbook(input);
         long parsedNanos = System.nanoTime();
-        List<VoucherRequests.Create> requests = resolveRequests(ledgerId, raw);
-        long resolvedNanos = System.nanoTime();
         String prefix = idempotencyKey == null || idempotencyKey.isBlank() ? null : idempotencyKey.trim();
-        List<VoucherService.BatchCreateItem> batchItems = new ArrayList<>(requests.size());
-        int index = 0;
-        for (VoucherRequests.Create request : requests) {
-            String key = prefix == null ? null : prefix + ":" + (++index);
-            batchItems.add(new VoucherService.BatchCreateItem(request, key));
-        }
-        vouchers.createBatch(actorId, ledgerId, batchItems);
+        long[] resolveNanos = new long[1];
+        vouchers.createBatch(actorId, ledgerId, () -> {
+            long resolveStart = System.nanoTime();
+            List<VoucherRequests.Create> requests = resolveRequests(ledgerId, raw);
+            List<VoucherService.BatchCreateItem> batchItems = new ArrayList<>(requests.size());
+            int index = 0;
+            for (VoucherRequests.Create request : requests) {
+                String key = prefix == null ? null : prefix + ":" + (++index);
+                batchItems.add(new VoucherService.BatchCreateItem(request, key));
+            }
+            resolveNanos[0] = System.nanoTime() - resolveStart;
+            return batchItems;
+        });
         long finishedNanos = System.nanoTime();
+        long resolveMs = resolveNanos[0] / 1_000_000L;
+        long totalLockedMs = (finishedNanos - parsedNanos) / 1_000_000L;
         LOGGER.info("Kingdee import completed: ledgerId={}, vouchers={}, rows={}, parseMs={}, resolveMs={}, batchWriteMs={}",
-                ledgerId, requests.size(), raw.rowCount(),
+                ledgerId, raw.vouchers().size(), raw.rowCount(),
                 (parsedNanos - startNanos) / 1_000_000L,
-                (resolvedNanos - parsedNanos) / 1_000_000L,
-                (finishedNanos - resolvedNanos) / 1_000_000L);
-        return new ImportResult(requests.size(), raw.rowCount());
+                resolveMs,
+                Math.max(0L, totalLockedMs - resolveMs));
+        return new ImportResult(raw.vouchers().size(), raw.rowCount());
     }
 
     @Transactional(readOnly = true)
