@@ -102,6 +102,17 @@ describe('LedgerListPage', () => {
     await waitFor(() => expect(screen.getByTestId('location')).toHaveTextContent('/ledgers/ledger-1/overview'))
   })
 
+  it('filters ledgers by name and restores the complete list', async () => {
+    vi.mocked(apiFetch).mockImplementation((path) => Promise.resolve(path === '/ledgers' ? [ledger] : []))
+    renderPage()
+    await screen.findByRole('button', { name: ledger.name })
+    const filter = screen.getByRole('textbox', { name: '搜索账套' })
+    fireEvent.change(filter, { target: { value: '不存在' } })
+    expect(await screen.findByText('没有符合条件的账套')).toBeInTheDocument()
+    fireEvent.change(filter, { target: { value: ' 测试 ' } })
+    expect(await screen.findByRole('button', { name: ledger.name })).toBeInTheDocument()
+  })
+
   it.each([
     ['导入期初余额', '/ledgers/ledger-1/settings/openings'],
     ['导入科目表', '/ledgers/ledger-1/accounts'],
@@ -110,7 +121,8 @@ describe('LedgerListPage', () => {
     vi.mocked(apiFetch).mockImplementation((path) => Promise.resolve(path === '/ledgers' ? [ledger] : []))
     renderPage()
 
-    fireEvent.click(await screen.findByRole('button', { name: label }))
+    fireEvent.click(await screen.findByRole('button', { name: '测试账套 数据导入' }))
+    fireEvent.click(await screen.findByRole('menuitem', { name: label }))
 
     await waitFor(() => expect(screen.getByTestId('location')).toHaveTextContent(expectedPath))
   })

@@ -1,6 +1,7 @@
+import { EmptyState, PageHeader } from '../components/WorkspaceUi'
 import { useState } from 'react'
 import { DocumentDraftEditor, type DocumentDraft } from './DocumentDraftEditor'
-import { Alert, Button, Card, Empty, List, Modal, Space, Tag, Typography, Upload, message } from 'antd'
+import { Alert, Button, Card, List, Modal, Space, Tag, Typography, Upload, message } from 'antd'
 import { UploadOutlined } from '@ant-design/icons'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useParams, useNavigate } from 'react-router-dom'
@@ -24,5 +25,10 @@ export function DocumentsPage() {
       setDraft(result)
     } catch (e) { messageApi.error(e instanceof Error ? e.message : '生成凭证草稿失败') }
   }
-  return <>{contextHolder}{draft && <DocumentDraftEditor key={draft.id} ledgerId={ledgerId} initial={draft} onClose={() => setDraft(null)} onPosted={(id) => { setDraft(null); navigate(`/ledgers/${ledgerId}/vouchers/${id}`) }} />}<Space direction="vertical" size={16} style={{ width: '100%' }}><div className="page-heading"><div><Typography.Title level={1}>附件与提取</Typography.Title><Typography.Text type="secondary">支持 PDF、JPEG、PNG，单文件不超过 20 MB。</Typography.Text></div><Upload beforeUpload={(file) => { if (!allowed.includes(file.type) || file.size > 20 * 1024 * 1024) { messageApi.error('仅支持 PDF/JPEG/PNG，且不超过 20 MB'); return Upload.LIST_IGNORE } upload.mutate(file); return false }} showUploadList={false}><Button type="primary" icon={<UploadOutlined />} loading={upload.isPending}>上传附件</Button></Upload></div>{documents.isError && <Alert type="error" message="附件列表读取失败" />}<Card><List loading={documents.isLoading} dataSource={documents.data || []} locale={{ emptyText: <Empty description="暂无附件" /> }} renderItem={(document) => <List.Item actions={[<Button type="link" onClick={() => void download(document)}>下载</Button>, <Button type="link" onClick={() => void extract(document)}>提取内容</Button>, <Button type="link" onClick={() => void createDraft(document)}>生成凭证草稿</Button>]}><List.Item.Meta title={document.fileName} description={`${document.contentType} · ${Math.round(document.sizeBytes / 1024)} KB · ${new Date(document.createdAt).toLocaleString('zh-CN')}`} /><Tag color={document.duplicateWarning ? 'orange' : 'green'}>{document.duplicateWarning ? '重复文件' : document.status}</Tag></List.Item>} /></Card></Space></>
+  return <>{contextHolder}{draft && <DocumentDraftEditor key={draft.id} ledgerId={ledgerId} initial={draft} onClose={() => setDraft(null)} onPosted={(id) => { setDraft(null); navigate(`/ledgers/${ledgerId}/vouchers/${id}`) }} />}<Space direction="vertical" size={16} style={{ width: '100%' }}><PageHeader title="附件与提取" count={documents.data?.length} />
+    <Upload.Dragger accept=".pdf,.jpeg,.jpg,.png" disabled={upload.isPending} beforeUpload={(file) => { if (!allowed.includes(file.type) || file.size > 20 * 1024 * 1024) { messageApi.error('仅支持 PDF/JPEG/PNG，且不超过 20 MB'); return Upload.LIST_IGNORE } upload.mutate(file); return false }} showUploadList={false}>
+      <Typography.Title level={5}><UploadOutlined /> {upload.isPending ? '上传中…' : '点击上传或将附件拖到这里'}</Typography.Title>
+      <Typography.Text type="secondary">支持 PDF、JPEG 和 PNG，单个文件最大 20 MB</Typography.Text>
+    </Upload.Dragger>
+    {documents.isError && <Alert type="error" message="附件列表读取失败" />}<Card title="附件列表"><List loading={documents.isLoading} dataSource={documents.data || []} locale={{ emptyText: <EmptyState>暂无附件</EmptyState> }} renderItem={(document) => <List.Item actions={[<Button type="link" onClick={() => void download(document)}>下载</Button>, <Button type="link" onClick={() => void extract(document)}>提取内容</Button>, <Button type="link" onClick={() => void createDraft(document)}>生成凭证草稿</Button>]}><List.Item.Meta title={document.fileName} description={`${document.contentType} · ${Math.round(document.sizeBytes / 1024)} KB · ${new Date(document.createdAt).toLocaleString('zh-CN')}`} /><Tag color={document.duplicateWarning ? 'orange' : 'green'}>{document.duplicateWarning ? '重复文件' : document.status}</Tag></List.Item>} /></Card></Space></>
 }

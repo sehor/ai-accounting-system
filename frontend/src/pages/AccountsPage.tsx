@@ -1,4 +1,5 @@
-import { Tabs, Typography } from 'antd'
+import { PageHeader } from '../components/WorkspaceUi'
+import { Tabs } from 'antd'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useEffect } from 'react'
 import { useParams } from 'react-router-dom'
@@ -67,8 +68,8 @@ export function AccountsPage() {
   }
 
   return <section className="accounts-page">
-    <Typography.Title level={1}>科目</Typography.Title>
-    <Tabs className="account-category-tabs" activeKey={category} onChange={changeCategory}
+    <PageHeader title="会计科目" />
+    <Tabs animated={false} tabBarGutter={20} className="account-category-tabs" activeKey={category} onChange={changeCategory}
       items={categories.map((item) => ({ key: item.key, label: item.label }))} />
     <AccountsTab ledgerId={ledgerId} session={session!}
       accounts={accounts.data || []} dimensionTypes={dimensionTypes.data || []} periods={periods.data || []}

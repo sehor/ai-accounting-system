@@ -33,16 +33,15 @@ export function OpeningDimensionFields({
   lineIndex: number
 }) {
   const accountId = Form.useWatch(['lines', lineIndex, 'accountId'], form)
-  const legacyKey = Form.useWatch(['lines', lineIndex, 'dimensionKey'], form)
+  const legacyKey = Form.useWatch(['lines', lineIndex, 'dimensionKey'], { form, preserve: true })
   const account = useMemo(
     () => accounts.find((candidate) => candidate.id === accountId),
     [accountId, accounts],
   )
-  const requirements = account?.dimensionRequirements || []
-  const requirementKey = requirements.map((requirement) => requirement.dimensionTypeId).join('|')
+  const requirements = useMemo(() => account?.dimensionRequirements || [], [account])
   const dimensionTypeIds = useMemo(
     () => [...new Set(requirements.map((requirement) => requirement.dimensionTypeId))].sort(),
-    [requirementKey],
+    [requirements],
   )
   const values = useQuery({
     queryKey: ['dimension-values', ledgerId, dimensionTypeIds],
@@ -63,22 +62,22 @@ export function OpeningDimensionFields({
       dimensionTypeId: requirement.dimensionTypeId,
       dimensionValueId: byType.get(requirement.dimensionTypeId),
     })))
-  }, [form, lineIndex, requirementKey])
+  }, [form, lineIndex, requirements])
 
-  if (!account) return <span>请先选择科目</span>
+  if (!account) return null
   if (requirements.length === 0) {
     return legacyKey
       ? <Alert type="warning" showIcon message={`历史未映射维度：${legacyKey}`} />
-      : <span>无需辅助核算</span>
+      : null
   }
   return <Space direction="vertical" size={4} style={{ width: '100%' }}>
     {legacyKey && <Alert type="warning" showIcon message="历史维度键待映射" description={legacyKey} />}
     {requirements.map((requirement, index) => <div key={requirement.dimensionTypeId}>
-      <Form.Item name={['lines', lineIndex, 'dimensions', index, 'dimensionTypeId']} hidden>
+      <Form.Item name={[lineIndex, 'dimensions', index, 'dimensionTypeId']} hidden>
         <Input />
       </Form.Item>
       <Form.Item
-        name={['lines', lineIndex, 'dimensions', index, 'dimensionValueId']}
+        name={[lineIndex, 'dimensions', index, 'dimensionValueId']}
         label={`${requirement.name}${requirement.required ? '（必填）' : ''}`}
         rules={requirement.required ? [{ required: true, message: `请选择${requirement.name}` }] : []}
         style={{ marginBottom: 4 }}

@@ -1,0 +1,47 @@
+.period-label { display: inline-flex; gap: 8px; color: var(--ink-secondary); align-items: center; }
+.overview-strip, .overview-workspace {
+  display: grid;
+  gap: 16px;
+  align-items: start;
+  grid-template-columns: minmax(0, 1fr) 254px;
+}
+.overview-strip {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  align-items: stretch;
+  padding: 18px 0;
+  gap: 0;
+  margin-bottom: 16px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-card);
+}
+.overview-strip > * {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  align-items: center;
+  gap: 6px 18px;
+  padding-inline: 24px;
+  color: var(--muted);
+  font-size: 13px;
+}
+.overview-strip > * + * { border-left: 1px solid var(--line); }
+.overview-strip span { grid-column: 1 / -1; }
+.overview-strip strong { color: var(--ink); font-size: 26px; line-height: 1.2; font-variant-numeric: tabular-nums; }
+.overview-strip small { font-size: 13px; font-weight: 400; color: var(--muted); }
+.period-track { display: flex; gap: 3px; }
+.period-track i { flex: 1; background: var(--line); height: 6px; border-radius: 1px; }
+.period-track .closed { background: var(--accent); }
+.overview-aside { display: grid; gap: 16px; }
+.overview-aside .ant-card-body { padding: 6px 0; }
+.overview-aside a { display: flex; align-items: center; padding: 10px 16px; gap: 10px; color: var(--ink-secondary); }
+.overview-aside a:hover { background: var(--accent-tint); color: var(--accent); }
+.overview-aside a .anticon:last-child { margin-left: auto; color: var(--muted); }
+.overview-aside dl { display: grid; grid-template-columns: 1fr auto; gap: 12px; padding: 10px 16px; margin: 0; font-size: 13px; }
+.overview-aside dt { color: var(--muted); }
+.overview-aside dd { text-align: right; margin: 0; }
+.ledger-overview .ant-card-head-title { font-size: 15px; }
+.ledger-overview .ant-table-tbody > tr > td { padding-block: 12px; }
+@media (max-width: 1150px) {
+  .overview-workspace { grid-template-columns: minmax(0, 1fr); }
+  .overview-aside { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}

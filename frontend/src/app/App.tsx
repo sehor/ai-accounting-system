@@ -1,5 +1,7 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { ConfigProvider, Space, Spin, Typography } from 'antd'
+import { accountingTheme } from '../design/theme'
+import zhCN from 'antd/locale/zh_CN'
 import { lazy, Suspense } from 'react'
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom'
 import { AppShell } from '../components/AppShell'
@@ -29,7 +31,7 @@ function RequireAuth({ children }: { children: React.ReactNode }) {
 }
 
 function AppRoutes() {
-  return <Suspense fallback={<Space role="status"><Spin /><Typography.Text>页面加载中</Typography.Text></Space>}><Routes>
+  return <Suspense fallback={<Space className="route-loading" role="status"><Spin /><Typography.Text>页面加载中</Typography.Text></Space>}><Routes>
     <Route path="/login" element={<LoginPage />} />
     <Route path="/auth/callback" element={<AuthCallbackPage />} />
     <Route path="/" element={<RequireAuth><AppShell /></RequireAuth>}>
@@ -55,7 +57,7 @@ function AppRoutes() {
 
 export function App() {
   return <QueryClientProvider client={queryClient}>
-    <ConfigProvider theme={{ token: { colorPrimary: '#1598d4', colorInfo: '#1598d4', colorTextSecondary: '#595959', borderRadius: 2, fontSize: 13 }, components: { Table: { cellPaddingBlock: 7, cellPaddingInline: 8 }, Layout: { siderBg: '#17658a', headerBg: '#fff' }, Menu: { darkItemBg: '#17658a', darkItemSelectedBg: '#0f83b8' } } }}>
+    <ConfigProvider locale={zhCN} theme={accountingTheme}>
       <BrowserRouter><AuthProvider><AppRoutes /></AuthProvider></BrowserRouter>
     </ConfigProvider>
   </QueryClientProvider>

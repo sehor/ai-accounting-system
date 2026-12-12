@@ -1,4 +1,4 @@
-import { Alert, Card, Empty, Input, Pagination, Select, Space, Table, Tag, Tree, Typography } from 'antd'
+import { Alert, Button, Card, Empty, Input, Pagination, Select, Space, Table, Tag, Tree, Typography } from 'antd'
 import type { DataNode } from 'antd/es/tree'
 import { useQuery } from '@tanstack/react-query'
 import { useEffect, useMemo, useState } from 'react'
@@ -8,12 +8,8 @@ import type { components } from '../api/generated'
 
 type Account = components['schemas']['Account']
 type DimensionLedgerPage = components['schemas']['DimensionLedgerPage']
-type DimensionType = components['schemas']['DimensionType']
 type GeneralLedgerAccount = components['schemas']['GeneralLedgerAccount']
-type GeneralLedgerPage = components['schemas']['GeneralLedgerPage']
 type SubLedgerEntry = components['schemas']['SubLedgerEntry']
-type SubLedgerPage = components['schemas']['SubLedgerPage']
-type TrialBalanceLine = components['schemas']['TrialBalanceLine']
 import { useAuth } from '../auth/AuthProvider'
 import { PeriodRangeSelector, usePeriodRangeFilter } from '../components/PeriodSelector'
 import { useWorkspaceSearchParams } from '../components/workspaceSearch'
@@ -78,7 +74,7 @@ function DimensionLedgerPageView() {
     setSearch(next, { replace: true })
   }, [accountId, firstLeaf, search, setSearch])
   const account = accounts.data?.find((candidate) => candidate.id === accountId)
-  const requirements = account?.dimensionRequirements || []
+  const requirements = useMemo(() => account?.dimensionRequirements || [], [account])
   const dimensionTypeIds = useMemo(
     () => [...new Set(requirements.map((requirement) => requirement.dimensionTypeId))].sort(),
     [requirements],
@@ -139,7 +135,7 @@ function DimensionLedgerPageView() {
         <Select aria-label="辅助账币种" allowClear style={{ width: 130 }} value={currency}
           placeholder="全部币种" options={['CNY', 'USD', 'EUR', 'HKD', 'JPY'].map((value) => ({ value, label: value }))}
           onChange={(value) => { setCurrency(value); updatePage(1) }} />
-        {requirements.map((requirement, index) => <Select
+        {requirements.map((requirement) => <Select
           key={requirement.dimensionTypeId} aria-label={`筛选${requirement.name}`} allowClear showSearch
           optionFilterProp="label" style={{ minWidth: 180 }} placeholder={`全部${requirement.name}`}
           value={dimensionValues[requirement.dimensionTypeId]}
@@ -237,17 +233,21 @@ function TrialBalancePage() {
     <BookToolbar title={bookNames['trial-balance']} refreshing={query.isFetching} onRefresh={() => void query.refetch()} />
     {query.isError && <Alert type="error" showIcon message="科目余额表读取失败" />}
     <Card className="financial-grid-card"><Table
-      rowKey="accountId" size="small" className="financial-table" loading={query.isLoading || !periodFrom || !periodTo}
+      rowKey="accountId" size="small" className="financial-table trial-grid" loading={query.isLoading || !periodFrom || !periodTo}
       dataSource={query.data || []} locale={{ emptyText: <Empty description="当前期间暂无余额" /> }}
-      pagination={false} scroll={{ x: 1320 }} columns={[
-        { title: '科目编码', dataIndex: 'code', width: 150 },
-        { title: '科目名称', dataIndex: 'name', width: 320 },
-        { title: '期初借方', dataIndex: 'openingDebit', width: 150, align: 'right', render: money },
-        { title: '期初贷方', dataIndex: 'openingCredit', width: 150, align: 'right', render: money },
-        { title: '发生借方', dataIndex: 'periodDebit', width: 150, align: 'right', render: money },
-        { title: '发生贷方', dataIndex: 'periodCredit', width: 150, align: 'right', render: money },
-        { title: '期末借方', dataIndex: 'closingDebit', width: 150, align: 'right', render: money },
-        { title: '期末贷方', dataIndex: 'closingCredit', width: 150, align: 'right', render: money },
+      pagination={false} tableLayout="fixed" scroll={{ x: 786, y: 'max(280px, calc(100vh - 250px))' }} columns={[
+        { title: '科目编码', dataIndex: 'code', fixed: 'left', width: '10%' },
+        { title: '科目名称', dataIndex: 'name', fixed: 'left', width: '17%' },
+        ...[
+          { title: '期初余额', key: 'opening' },
+          { title: '本期发生额', key: 'period' },
+          { title: '期末余额', key: 'closing' },
+        ].map(({ title, key }) => ({
+          title, children: [
+            { title: '借方', dataIndex: `${key}Debit`, align: 'right' as const, render: money },
+            { title: '贷方', dataIndex: `${key}Credit`, align: 'right' as const, render: money },
+          ],
+        })),
       ]} />
     </Card>
   </section>
@@ -280,20 +280,20 @@ function GeneralLedgerPageView() {
     <Card className="financial-grid-card"><Table<GeneralLedgerDisplayRow>
       rowKey={(row) => `${row.accountId}-${row.rowType}`} size="small" className="financial-table"
       loading={query.isLoading || !periodFrom || !periodTo} dataSource={rows}
-      locale={{ emptyText: <Empty description="当前期间暂无总账数据" /> }} scroll={{ x: 980 }}
+      locale={{ emptyText: <Empty description="当前期间暂无总账数据" /> }} tableLayout="fixed" scroll={{ x: 782, y: 'max(280px, calc(100vh - 262px))' }}
       pagination={false}
       columns={[
-        { title: '科目编码', dataIndex: 'accountCode', width: 130, onCell: mergedCell,
+        { title: '科目编码', dataIndex: 'accountCode', width: 92, onCell: mergedCell,
           render: (value, row) => row.rowType === 'opening' ? value : null },
-        { title: '科目名称', dataIndex: 'accountName', width: 260, onCell: mergedCell,
+        { title: '科目名称', dataIndex: 'accountName', onCell: mergedCell,
           render: (value, row) => row.rowType === 'opening' ? value : null },
-        { title: '期间', width: 130, render: () => periodFrom === periodTo
+        { title: '期间', width: 77, render: () => periodFrom === periodTo
           ? periodFrom?.replace('-', '') : `${periodFrom}~${periodTo}` },
-        { title: '摘要', dataIndex: 'summary', width: 130 },
-        { title: '借方', width: 150, align: 'right', render: (_, row) => row.rowType === 'period' ? money(row.periodDebit) : row.rowType === 'year' ? money(row.yearDebit) : '' },
-        { title: '贷方', width: 150, align: 'right', render: (_, row) => row.rowType === 'period' ? money(row.periodCredit) : row.rowType === 'year' ? money(row.yearCredit) : '' },
-        { title: '方向', width: 80, align: 'center', render: (_, row) => direction(row.rowType === 'opening' ? row.openingDirection : row.endingDirection) },
-        { title: '余额', width: 160, align: 'right', render: (_, row) => money(row.rowType === 'opening' ? row.openingBalance : row.endingBalance) || '0.00' },
+        { title: '摘要', dataIndex: 'summary', width: 80 },
+        { title: '借方', width: 118, align: 'right', render: (_, row) => row.rowType === 'period' ? money(row.periodDebit) : row.rowType === 'year' ? money(row.yearDebit) : '' },
+        { title: '贷方', width: 118, align: 'right', render: (_, row) => row.rowType === 'period' ? money(row.periodCredit) : row.rowType === 'year' ? money(row.yearCredit) : '' },
+        { title: '方向', width: 56, align: 'center', render: (_, row) => direction(row.rowType === 'opening' ? row.openingDirection : row.endingDirection) },
+        { title: '余额', width: 122, align: 'right', render: (_, row) => money(row.rowType === 'opening' ? row.openingBalance : row.endingBalance) || '0.00' },
       ]} />
       {(query.data?.pagination.totalItems || 0) > 50 && <div className="financial-pagination"><Pagination
         current={page} pageSize={50} total={query.data?.pagination.totalItems || 0} showSizeChanger={false}
@@ -371,6 +371,7 @@ function SubLedgerPageView() {
     enabled: Boolean(session && ledgerId && periodFrom && periodTo && accountId),
   })
   const tree = useMemo(() => filterTree(accountTree(accounts.data || []), keyword), [accounts.data, keyword])
+  const [showSwitcher, setShowSwitcher] = useState(true)
   const selectedAccount = accounts.data?.find((account) => account.id === accountId)
   const isParentSelection = Boolean(selectedAccount && !selectedAccount.isLeaf)
   const visibleExpandedKeys = keyword.trim() ? expandedKeysFor(tree) : expandedKeys
@@ -388,11 +389,17 @@ function SubLedgerPageView() {
   return <section className="financial-page">
     <BookToolbar title={bookNames['sub-ledger']} refreshing={query.isFetching} onRefresh={() => void query.refetch()} />
     {query.isError && <Alert type="error" showIcon message="明细账读取失败" />}
-    <div className="sub-ledger-layout">
+    <div className="sub-ledger-heading">
+      <strong>{selectedAccount ? `${selectedAccount.code}  ${selectedAccount.fullName || selectedAccount.name}` : '请选择科目'}</strong>
+      <Button size="small" aria-expanded={showSwitcher} onClick={() => setShowSwitcher(!showSwitcher)}>
+        {showSwitcher ? '收起科目列表' : '切换科目'}
+      </Button>
+    </div>
+    <div className={showSwitcher ? 'sub-ledger-layout' : 'sub-ledger-expanded'}>
       <Card className="financial-grid-card sub-ledger-table"><Table
         rowKey={(row) => row.voucherId === 'opening' ? 'opening' : `${row.voucherId}-${row.postingAccountId}-${row.summary}`}
         size="small" className="financial-table" loading={query.isLoading || !periodFrom || !periodTo || !accountId}
-        dataSource={rows} locale={{ emptyText: <Empty description="当前科目暂无明细" /> }} scroll={{ x: 900 }}
+        dataSource={rows} locale={{ emptyText: <Empty description="当前科目暂无明细" /> }} tableLayout="fixed" scroll={{ x: isParentSelection ? 894 : 742 }}
         pagination={false}
         summary={() => query.data ? <Table.Summary.Row>
           <Table.Summary.Cell index={0} colSpan={isParentSelection ? 4 : 3}>本期合计</Table.Summary.Cell>
@@ -402,28 +409,28 @@ function SubLedgerPageView() {
           <Table.Summary.Cell index={isParentSelection ? 7 : 6} align="right">{money(query.data.endingBalance) || '0.00'}</Table.Summary.Cell>
         </Table.Summary.Row> : null}
         columns={[
-          { title: '日期', dataIndex: 'voucherDate', width: 120 },
-          { title: '凭证字号', width: 120, render: (_, row) => row.voucherId === 'opening' ? '' : <Link to={`/ledgers/${ledgerId}/vouchers/${row.voucherId}`}>{row.voucherNumber}</Link> },
-          { title: '摘要', dataIndex: 'summary', width: 300 },
-          ...(isParentSelection ? [{ title: '明细科目', width: 180, render: (_: unknown, row: SubLedgerEntry) => row.voucherId === 'opening' ? '' : `${row.postingAccountCode} ${row.postingAccountName}` }] : []),
-          { title: '借方', dataIndex: 'debit', width: 150, align: 'right', render: money },
-          { title: '贷方', dataIndex: 'credit', width: 150, align: 'right', render: money },
-          { title: '方向', dataIndex: 'direction', width: 80, align: 'center', render: direction },
-          { title: '余额', dataIndex: 'balance', width: 160, align: 'right', render: (value) => money(value) || '0.00' },
+          { title: '日期', dataIndex: 'voucherDate', width: 100 },
+          { title: '凭证字号', width: 86, render: (_, row) => row.voucherId === 'opening' ? '' : <Link to={`/ledgers/${ledgerId}/vouchers/${row.voucherId}`}>{row.voucherNumber}</Link> },
+          { title: '摘要', dataIndex: 'summary' },
+          ...(isParentSelection ? [{ title: '明细科目', width: 152, render: (_: unknown, row: SubLedgerEntry) => row.voucherId === 'opening' ? '' : `${row.postingAccountCode} ${row.postingAccountName}` }] : []),
+          { title: '借方', dataIndex: 'debit', width: 124, align: 'right', render: money },
+          { title: '贷方', dataIndex: 'credit', width: 124, align: 'right', render: money },
+          { title: '方向', dataIndex: 'direction', width: 58, align: 'center', render: direction },
+          { title: '余额', dataIndex: 'balance', width: 130, align: 'right', render: (value) => money(value) || '0.00' },
         ]} />
         {(query.data?.pagination.totalItems || 0) > 50 && <div className="financial-pagination"><Pagination
           current={page} pageSize={50} total={query.data?.pagination.totalItems || 0} showSizeChanger={false}
           showTotal={(total) => `共 ${total} 条明细`} onChange={(nextPage) => updateSearch('page', String(nextPage))}
         /></div>}
       </Card>
-      <aside className="account-switcher" aria-label="科目快速切换">
+      {showSwitcher && <aside className="account-switcher" aria-label="科目快速切换">
         <div className="account-switcher-title">快速切换</div>
         <Input.Search aria-label="搜索科目" allowClear placeholder="科目编码或名称" value={keyword}
           onChange={(event) => updateSearch('accountQuery', event.target.value)} />
         <Tree treeData={tree} selectedKeys={accountId ? [accountId] : []} expandedKeys={visibleExpandedKeys}
           onExpand={(keys) => setExpandedKeys(keys.map(String))}
           onSelect={(keys) => keys[0] && updateSearch('accountId', String(keys[0]))} />
-      </aside>
+      </aside>}
     </div>
   </section>
 }

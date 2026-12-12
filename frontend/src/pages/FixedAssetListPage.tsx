@@ -87,13 +87,16 @@ export function FixedAssetListPage() {
   const referenceFailed = periods.isError || categories.isError || types.isError || departments.isError || assets.isError
   const departmentNames = useMemo(() => new Map((departments.data || []).map((value: DimensionValue) => [value.id, value.name])), [departments.data])
   const columns: ColumnsType<Asset> = [
-    { title: '编号', dataIndex: 'code', fixed: 'left', render: (value, row) => <Link to={`/ledgers/${ledgerId}/fixed-assets/${row.id}`}>{value}</Link> },
-    { title: '名称', dataIndex: 'name' }, { title: '类别', dataIndex: 'categoryName' },
-    { title: '部门', dataIndex: 'departmentValueId', render: (value: string | null) => value ? departmentNames.get(value) || '-' : '-' },
-    { title: '原值', dataIndex: 'originalCost', render: money }, { title: '本期折旧', dataIndex: 'currentAccumulatedDepreciation', render: money },
-    { title: '期末累计折旧', dataIndex: 'endingAccumulatedDepreciation', render: money }, { title: '月折旧', dataIndex: 'currentDepreciation', render: money },
-    { title: '期末净值', dataIndex: 'endingNetValue', render: money },
-    { title: '状态', dataIndex: 'status', render: (value) => <Tag color={value === 'ACTIVE' ? 'green' : 'default'}>{value === 'ACTIVE' ? '正常使用' : '已清理'}</Tag> },
+    { title: '资产名称 / 编号', render: (_, row) => <div>
+      <Link to={`/ledgers/${ledgerId}/fixed-assets/${row.id}`}>{row.name}</Link>
+      <div className="asset-meta"><Link to={`/ledgers/${ledgerId}/fixed-assets/${row.id}`}>{row.code}</Link></div>
+    </div> },
+    { title: '类别 / 部门', width: '14%', render: (_, row) => <>{row.categoryName}
+      <div className="asset-meta">{row.departmentValueId ? departmentNames.get(row.departmentValueId) || '—' : '—'}</div></> },
+    { title: '原值', dataIndex: 'originalCost', align: 'right', width: '12%', render: money }, { title: '本期折旧', dataIndex: 'currentAccumulatedDepreciation', align: 'right', width: '12%', render: money },
+    { title: '期末累计折旧', dataIndex: 'endingAccumulatedDepreciation', align: 'right', width: '12%', render: money }, { title: '月折旧', dataIndex: 'currentDepreciation', align: 'right', width: '12%', render: money },
+    { title: '期末净值', dataIndex: 'endingNetValue', align: 'right', width: '12%', render: money },
+    { title: '状态', width: 90, dataIndex: 'status', render: (value) => <Tag color={value === 'ACTIVE' ? 'green' : 'default'}>{value === 'ACTIVE' ? '正常使用' : '已清理'}</Tag> },
   ]
   const changeTab = (value: string) => {
     const next = new URLSearchParams(search)
@@ -111,7 +114,7 @@ export function FixedAssetListPage() {
     </Space></div>
     {referenceFailed && <Alert type="error" showIcon message="固定资产列表加载失败" description="请刷新重试；依赖数据恢复前已禁用导入和编辑。" />}
     <Tabs activeKey={tab} onChange={changeTab} items={[
-      { key: 'cards', label: '资产卡片', children: <div className="fixed-asset-list"><Space wrap><Select allowClear placeholder="全部类别" value={categoryId} style={{ width: 180 }} options={(categories.data || []).map((item) => ({ value: item.id, label: item.name }))} onChange={(value) => { const next = new URLSearchParams(search); value ? next.set('categoryId', value) : next.delete('categoryId'); setSearch(next) }} /><Input.Search allowClear placeholder="编号或名称" defaultValue={keyword} style={{ width: 240 }} onSearch={(value) => { const next = new URLSearchParams(search); value ? next.set('keyword', value) : next.delete('keyword'); setSearch(next) }} /></Space><Table className="financial-table" rowKey="id" dataSource={assets.data?.data || []} columns={columns} pagination={false} scroll={{ x: 1350 }} locale={{ emptyText: '暂无固定资产卡片' }} /></div> },
+      { key: 'cards', label: '资产卡片', children: <div className="fixed-asset-list"><Space wrap><Select allowClear placeholder="全部类别" value={categoryId} style={{ width: 180 }} options={(categories.data || []).map((item) => ({ value: item.id, label: item.name }))} onChange={(value) => { const next = new URLSearchParams(search); if (value) { next.set('categoryId', value) } else { next.delete('categoryId') } setSearch(next) }} /><Input.Search allowClear placeholder="编号或名称" defaultValue={keyword} style={{ width: 240 }} onSearch={(value) => { const next = new URLSearchParams(search); if (value) { next.set('keyword', value) } else { next.delete('keyword') } setSearch(next) }} /></Space><Table className="financial-table asset-table" rowKey="id" dataSource={assets.data?.data || []} columns={columns} pagination={false} size="small" tableLayout="fixed" loading={assets.isLoading} locale={{ emptyText: '暂无固定资产卡片' }} /></div> },
       { key: 'categories', label: '资产类别', children: <CategorySettings ledgerId={ledgerId} categories={categories.data || []} /> },
       { key: 'disposals', label: '处置记录', children: <Alert type="info" showIcon message="处置记录可在资产卡片中查看" /> },
     ]} />

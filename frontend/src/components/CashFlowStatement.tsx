@@ -8,10 +8,12 @@ type StatutoryLine = components['schemas']['StatutoryStatementLine']
 type DataQuality = components['schemas']['DataQuality']
 type QualitySample = components['schemas']['QualitySample']
 
-/** Formats a financial amount: thousands separator, two decimals, zero blank, negative sign kept. */
-export function formatReportAmount(value: string | number | null | undefined): string {
+/** Formats a financial amount: thousands separator, two decimals, zero dash, missing figures blank, negative sign kept. */
+export function formatReportAmount(value: string | number | null | undefined, unnumberedHeading = false): string {
+  if (value == null || (typeof value === 'string' && !value.trim())) return ''
   const amount = typeof value === 'number' ? value : Number(value)
-  if (!Number.isFinite(amount) || amount === 0) return ''
+  if (!Number.isFinite(amount)) return ''
+  if (amount === 0) return unnumberedHeading ? '' : '—'
   return new Intl.NumberFormat('zh-CN', { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(amount)
 }
 
@@ -54,8 +56,8 @@ export function CashFlowStatementTable({ statement }: { statement: StatutoryStat
           {group.lines.map((row) => <tr key={row.key} className={statutoryRowClass(row)}>
             <td className="statutory-name" style={{ paddingLeft: `${10 + row.indent * 24}px` }}>{row.name}</td>
             <td className="statutory-line-no">{row.lineNo || ''}</td>
-            <td className="statutory-amount">{formatReportAmount(row.primaryAmount)}</td>
-            <td className="statutory-amount">{formatReportAmount(row.comparativeAmount)}</td>
+            <td className="statutory-amount" data-negative={Number(row.primaryAmount) < 0}>{formatReportAmount(row.primaryAmount, row.rowType === 'SECTION' && !row.lineNo)}</td>
+            <td className="statutory-amount" data-negative={Number(row.comparativeAmount) < 0}>{formatReportAmount(row.comparativeAmount, row.rowType === 'SECTION' && !row.lineNo)}</td>
           </tr>)}
         </Fragment>)}
       </tbody>

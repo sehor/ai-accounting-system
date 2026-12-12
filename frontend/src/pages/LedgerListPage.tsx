@@ -1,5 +1,6 @@
-import { Button, Card, Empty, Form, Input, Modal, Select, Space, Table, Tag, Typography, DatePicker, Switch } from 'antd'
-import { PlusOutlined } from '@ant-design/icons'
+import { Button, Card, DatePicker, Dropdown, Form, Input, Modal, Select, Space, Switch, Table, Typography } from 'antd'
+import { ActiveTag, EmptyState, FilterBar, PageHeader, standardName } from '../components/WorkspaceUi'
+import { DownOutlined, PlusOutlined, SearchOutlined } from '@ant-design/icons'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
 import { useNavigate } from 'react-router-dom'
@@ -8,7 +9,6 @@ import { apiData, apiHeaders, openApiClient } from '../api/client'
 import type { components } from '../api/generated'
 import { useAuth } from '../auth/AuthProvider'
 
-type AccountingStandard = components['schemas']['AccountingStandardPackage']
 type Ledger = components['schemas']['LedgerResponse']
 
 interface CreateLedgerForm {
@@ -50,21 +50,45 @@ export function LedgerListPage() {
     onSuccess: (ledger) => { void queryClient.invalidateQueries({ queryKey: ['ledgers'] }); setOpen(false); navigate(`/ledgers/${ledger.id}/overview`) },
   })
 
+  const [keyword, setKeyword] = useState('')
+  const [status, setStatus] = useState<string>()
+  const [page, setPage] = useState(1)
+  const rows = (ledgers.data || []).filter((ledger) =>
+    (!status || status === ledger.status) && ledger.name.toLowerCase().includes(keyword.trim().toLowerCase()))
+  const states = Array.from(new Set(ledgers.data?.map((ledger) => ledger.status)))
   return <>
-    <div className="page-heading"><div><Typography.Title level={1}>账套</Typography.Title><Typography.Text type="secondary">管理可访问的企业账套</Typography.Text></div><Button type="primary" icon={<PlusOutlined />} onClick={() => setOpen(true)}>新建账套</Button></div>
-    <Card>
-      <Table className="financial-table" rowKey="id" loading={ledgers.isLoading} dataSource={ledgers.data || []} locale={{ emptyText: <Empty description="还没有账套" /> }} columns={[
-        { title: '账套名称', dataIndex: 'name', render: (name: string, record: Ledger) => <Button type="link" onClick={() => navigate(`/ledgers/${record.id}/overview`)}>{name}</Button> },
-        { title: '会计准则', render: (_: unknown, record: Ledger) => `${record.accountingStandardCode} / ${record.accountingStandardVersion}` },
-        { title: '本位币', dataIndex: 'baseCurrency' },
-        { title: '启用审批', dataIndex: 'approvalEnabled', render: (enabled: boolean) => <Tag color={enabled ? 'blue' : 'default'}>{enabled ? '是' : '否'}</Tag> },
-        { title: '状态', dataIndex: 'status', render: (status: string) => <Tag color={status === 'ACTIVE' ? 'green' : 'default'}>{status === 'ACTIVE' ? '正常' : status}</Tag> },
-        { title: '数据导入', render: (_: unknown, record: Ledger) => <Space size={4} wrap>
-          <Button type="link" onClick={() => navigate(`/ledgers/${record.id}/settings/openings`)}>导入期初余额</Button>
-          <Button type="link" onClick={() => navigate(`/ledgers/${record.id}/accounts`)}>导入科目表</Button>
-          <Button type="link" onClick={() => navigate(`/ledgers/${record.id}/vouchers`)}>导入金蝶凭证列表</Button>
-        </Space> },
-      ]} />
+    <PageHeader title="账套" count={ledgers.data?.length} actions={
+      <Button type="primary" icon={<PlusOutlined />} onClick={() => setOpen(true)}>新建账套</Button>
+    } />
+    <Card className="financial-grid-card ledger-list">
+      <FilterBar>
+        <Input allowClear prefix={<SearchOutlined />} aria-label="搜索账套" placeholder="搜索账套名称"
+          value={keyword} onChange={(event) => { setKeyword(event.target.value); setPage(1) }} />
+        <Select allowClear placeholder="全部状态" aria-label="账套状态" value={status}
+          options={states.map((value) => ({ value, label: value === 'ACTIVE' ? '正常' : value === 'INACTIVE' ? '停用' : value }))}
+          onChange={(value) => { setStatus(value); setPage(1) }} />
+      </FilterBar>
+      <Table<Ledger> className="financial-table" size="small" rowKey="id" loading={ledgers.isLoading}
+        dataSource={rows} tableLayout="fixed" pagination={{ current: page, pageSize: 10, showSizeChanger: false,
+          showTotal: (total) => `共 ${total} 个账套`, onChange: setPage }}
+        locale={{ emptyText: <EmptyState>{keyword || status ? '没有符合条件的账套' : '还没有账套'}</EmptyState> }}
+        columns={[
+          { title: '账套名称', dataIndex: 'name', render: (name, record) =>
+            <Button className="ledger-name" type="link" onClick={() => navigate(`/ledgers/${record.id}/overview`)}>{name}</Button> },
+          { title: '会计准则', width: '24%', render: (_, row) => standardName(row.accountingStandardCode, row.accountingStandardVersion) },
+          { title: '启用日期', width: 108, dataIndex: 'startDate' },
+          { title: '本位币', width: 72, dataIndex: 'baseCurrency' },
+          { title: '凭证审批', width: 84, render: (_, row) => row.approvalEnabled ? '已启用' : '直接记账' },
+          { title: '状态', width: 74, render: (_, row) => <ActiveTag status={row.status} active="正常" /> },
+          { title: '操作', width: 104, render: (_, row) => <Dropdown trigger={['click']} menu={{
+            items: [
+              { key: 'settings/openings', label: '导入期初余额' },
+              { key: 'accounts', label: '导入科目表' },
+              { key: 'vouchers', label: '导入金蝶凭证列表' },
+            ],
+            onClick: ({ key }) => navigate(`/ledgers/${row.id}/${key}`),
+          }}><Button size="small" type="text" aria-label={`${row.name} 数据导入`}>数据导入 <DownOutlined /></Button></Dropdown> },
+        ]} />
     </Card>
     <Modal title="新建账套" open={open} footer={null} onCancel={() => setOpen(false)} destroyOnHidden>
       <Form layout="vertical" onFinish={(value) => create.mutate(value as CreateLedgerForm)} initialValues={{ standard: 'SME/2011-17', startDate: dayjs(), approvalEnabled: false, level2Width: 2, level3Width: 2, level4Width: 2 }}>

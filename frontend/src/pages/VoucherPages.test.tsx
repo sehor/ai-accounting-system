@@ -357,7 +357,7 @@ describe('VoucherListPage', () => {
     await screen.findByText('已结账期间凭证')
     fireEvent.click(screen.getByRole('checkbox', { name: '选择凭证 记-1' }))
     expect(screen.queryByRole('button', { name: '批量删除' })).not.toBeInTheDocument()
-    expect(apiFetch.mock.calls.some(([, , options]) => options?.method === 'DELETE')).toBe(false)
+    expect(vi.mocked(apiFetch).mock.calls.some(([, , options]) => options?.method === 'DELETE')).toBe(false)
   })
 
   it('shows source labels, blocks single deletion, and skips source vouchers in mixed batch deletion', async () => {
@@ -577,6 +577,7 @@ describe('VoucherEditorPage', () => {
       <QueryClientProvider client={queryClient}>
         <App>
           <MemoryRouter initialEntries={['/ledgers/ledger-1/vouchers/new']}>
+            <CurrentPath />
             <Routes><Route path="/ledgers/:ledgerId/vouchers/:voucherId" element={<VoucherEditorPage />} /></Routes>
           </MemoryRouter>
         </App>
@@ -589,6 +590,19 @@ describe('VoucherEditorPage', () => {
     const openDropdowns = Array.from(document.querySelectorAll<HTMLElement>('.ant-select-dropdown:not(.ant-select-dropdown-hidden)'))
     fireEvent.click(within(openDropdowns.at(-1)!).getByText(optionName))
   }
+
+  it('shows required dimensions in the account cell without moving the amount columns', async () => {
+    mockDimensionEditorApi()
+    renderDimensionEditor()
+    expect(screen.getByLabelText('当前路径')).toHaveTextContent('/ledgers/ledger-1/vouchers/new')
+    const label = '第 1 条分录会计科目'
+    await chooseSelectOption(label, '6602.01 研发费用')
+    const dimension = await screen.findByRole('combobox', { name: '第 1 条分录部门（必填）' })
+    expect(dimension.closest('td')).toBe(screen.getByRole('combobox', { name: label }).closest('td'))
+    expect(dimension.closest('tr')?.children).toHaveLength(5)
+    await chooseSelectOption(label, '1002 银行存款')
+    await waitFor(() => expect(screen.queryByRole('combobox', { name: '第 1 条分录部门（必填）' })).not.toBeInTheDocument())
+  })
 
   it('leaves the voucher number to the server for a new voucher', async () => {
     const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
@@ -609,6 +623,8 @@ describe('VoucherEditorPage', () => {
     expect(screen.queryByLabelText('凭证号')).not.toBeInTheDocument()
     expect(screen.queryByLabelText('凭证字')).not.toBeInTheDocument()
     expect(screen.getByText('凭证号由系统保存时自动生成')).toBeInTheDocument()
+    expect(screen.getAllByText('0.00')).toHaveLength(2)
+    expect(screen.queryByRole('columnheader', { name: '辅助核算' })).not.toBeInTheDocument()
     expect(screen.queryByLabelText('会计期间')).not.toBeInTheDocument()
     expect(screen.getAllByLabelText(/分录摘要$/)).toHaveLength(5)
   })
@@ -682,13 +698,22 @@ describe('VoucherEditorPage', () => {
     expect(debitInput).toHaveValue('')
     expect(creditInput).toHaveValue('')
 
+    fireEvent.focus(debitInput)
     fireEvent.change(debitInput, { target: { value: '10' } })
     expect(debitInput).toHaveValue('10')
     expect(creditInput).toHaveValue('')
 
+    fireEvent.blur(debitInput)
+    expect(debitInput).toHaveValue('10.00')
+    fireEvent.focus(creditInput)
     fireEvent.change(creditInput, { target: { value: '20' } })
     expect(debitInput).toHaveValue('')
     expect(creditInput).toHaveValue('20')
+    fireEvent.change(creditInput, { target: { value: '12345.1200' } })
+    fireEvent.blur(creditInput)
+    expect(creditInput).toHaveValue('12,345.12')
+    fireEvent.focus(creditInput)
+    expect(creditInput).toHaveValue('12345.1200')
   })
 
   it('keeps a negative amount on its selected side', async () => {
@@ -737,7 +762,7 @@ describe('VoucherEditorPage', () => {
       </QueryClientProvider>,
     )
 
-    expect(await screen.findByText('POSTED')).toBeInTheDocument()
+    expect(await screen.findByText('已记账')).toBeInTheDocument()
     expect(screen.getByText('来源凭证：固定资产')).toBeInTheDocument()
     expect(screen.getByText(/由来源业务自动生成并托管，当前仅支持查看/)).toBeInTheDocument()
     expect(screen.getByLabelText('来源凭证（固定资产），只读')).toHaveAttribute('inert')
@@ -797,7 +822,7 @@ describe('VoucherEditorPage', () => {
       </QueryClientProvider>,
     )
 
-    expect(await screen.findByText('POSTED')).toBeInTheDocument()
+    expect(await screen.findByText('已记账')).toBeInTheDocument()
     expect(screen.getByText('会计期间 2026-06（保存后不可修改）')).toBeInTheDocument()
     expect(screen.getByRole('button', { name: '保存修改' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: '删除凭证' })).toBeInTheDocument()
@@ -1140,7 +1165,7 @@ describe('VoucherEditorPage', () => {
 
 describe('cash-flow voucher classification', () => {
   const baseAccount = {
-    ledgerId: 'ledger-1', category: 'CURRENT_ASSET', normalBalance: 'DEBIT', status: 'ACTIVE',
+    fullName: null, ledgerId: 'ledger-1', category: 'CURRENT_ASSET', normalBalance: 'DEBIT', status: 'ACTIVE',
     parentId: null, level: 1, isLeaf: true, isTemplate: false, hasBusinessUsage: false, coreLocked: false,
     legacyCode: false, version: 0, quantityEnabled: false, unitName: null, createdAt: null,
     dimensionRequirements: [],

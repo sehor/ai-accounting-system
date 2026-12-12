@@ -15,9 +15,7 @@ import { definitionFromJson } from '../features/reportFormulas/types'
 import type { FormulaDefinition, FormulaLine } from '../features/reportFormulas/types'
 import { useWorkspaceSearchParams } from '../components/workspaceSearch'
 
-type Workspace = components['schemas']['ReportFormulaWorkspace']
 type Draft = components['schemas']['ReportFormulaDraft']
-type Account = components['schemas']['Account']
 
 export type FormulaCode = 'BALANCE_SHEET' | 'INCOME_STATEMENT' | 'CASH_FLOW'
 
@@ -112,7 +110,7 @@ export function ReportFormulaSettingsTab() {
     setDirty(false)
     setPreview(undefined)
     setAcknowledged(false)
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+
   }, [data, code])
 
   // Initialize the preview period selectors once the period list is available.
@@ -181,7 +179,7 @@ export function ReportFormulaSettingsTab() {
   const publishDraft = useMutation({
     mutationFn: () => apiData(openApiClient.POST('/v1/ledgers/{ledgerId}/report-formulas/{code}:publish', {
       params: { path: { ledgerId, code } }, headers: apiHeaders(session!),
-      body: { expectedPublishedVersion: data?.publishedVersion!, expectedDraftVersion: draftVersion!, acknowledgeWarnings: acknowledged },
+      body: { expectedPublishedVersion: data!.publishedVersion, expectedDraftVersion: draftVersion!, acknowledgeWarnings: acknowledged },
     })),
     onSuccess: (result) => {
       messageApi.success(`已发布为版本 v${result.publishedVersion}`)
@@ -293,20 +291,19 @@ export function ReportFormulaSettingsTab() {
                 cashFlowItems={cashFlowItems.data || []}
                 balanceSheet={balanceSheet}
                 cashFlow={cashFlow}
-                readOnly={readOnly}
+                readOnly={readOnly || !data.draft}
               />
             : <FormulaDetailRuleEditor
                 rules={edited.rules}
                 onRulesChange={(rules) => { setEdited({ ...edited, rules }); setDirty(true) }}
                 accounts={accounts.data || []}
-                readOnly={readOnly}
+                readOnly={readOnly || !data.draft}
               />}
         </>}
       </Card>
       {data && data.draft && <div className="formula-preview-layout">
         <PeriodSelectors
           kind={definition?.kind}
-          balanceSheet={balanceSheet}
           periods={periods.data || []}
           periodCode={periodCode}
           periodFrom={periodFrom}
@@ -347,9 +344,8 @@ function editedGroupsToLines(definition: FormulaDefinition): unknown[] {
     .map((line) => ({ lineKey: line.key, name: line.name, expression: line.expression }))
 }
 
-function PeriodSelectors({ kind, balanceSheet, periods, periodCode, periodFrom, periodTo, onPeriodCode, onPeriodFrom, onPeriodTo }: {
+function PeriodSelectors({ kind, periods, periodCode, periodFrom, periodTo, onPeriodCode, onPeriodFrom, onPeriodTo }: {
   kind: string | undefined
-  balanceSheet: boolean
   periods: { id: string; periodCode: string }[]
   periodCode?: string
   periodFrom?: string

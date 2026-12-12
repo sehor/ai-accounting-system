@@ -68,12 +68,12 @@ export function LedgerBackupTab({ ledgerId, session, role, onRestored }: {
     restore.mutate({ archive: file, name })
   }
 
-  return <>{contextHolder}<Space direction="vertical" size={16} style={{ width: '100%' }}>
+  return <>{contextHolder}<div className="backup-columns">
     <Alert showIcon type="info" message="恢复会创建新账套，不会覆盖当前账套"
-      description="备份包含业务数据和附件，但不复制成员。恢复后当前用户是新账套唯一 OWNER。" />
+      description="备份包含业务数据和附件，但不复制成员。恢复后当前用户是新账套唯一所有者。" />
     <Card title="备份当前账套">
       <Space direction="vertical">
-        <Typography.Text type="secondary">仅 OWNER 可以生成备份，最大 100 MiB。</Typography.Text>
+        <Typography.Text type="secondary">仅所有者 可以生成备份，最大 100 MiB。</Typography.Text>
         <Button icon={<DownloadOutlined />} loading={download.isPending}
           disabled={role !== 'OWNER'} onClick={() => download.mutate()}>
           下载账套备份
@@ -104,7 +104,7 @@ export function LedgerBackupTab({ ledgerId, session, role, onRestored }: {
         </Button>
       </Form>
     </Card>
-  </Space></>
+  </div></>
 }
 
 function errorText(error: unknown, fallback: string): string {

@@ -36,7 +36,7 @@ Object.defineProperty(window, 'matchMedia', {
 
 function account(id: string, name: string, createdAt: string, overrides: Partial<Account> = {}): Account {
   return {
-    id, ledgerId: 'ledger-1', code: id, name, category: 'CURRENT_ASSET', normalBalance: 'DEBIT', status: 'ACTIVE',
+    id, ledgerId: 'ledger-1', code: id, name, fullName: name, category: 'CURRENT_ASSET', normalBalance: 'DEBIT', status: 'ACTIVE',
     standardAccountKey: 'ASSET.CASH',
     parentId: null, level: 1, isLeaf: true, isTemplate: false, hasBusinessUsage: false, coreLocked: false,
     legacyCode: false, version: 0, cashFlowRequired: false, defaultCashFlowItemId: null,
@@ -199,7 +199,7 @@ describe('AccountsTab account form', () => {
 
     await waitFor(() => expect(apiFetch).toHaveBeenCalled())
     const requestsBeforeFiltering = vi.mocked(apiFetch).mock.calls.length
-    fireEvent.mouseDown(screen.getByRole('combobox', { name: 'Created at' }))
+    fireEvent.mouseDown(screen.getByRole('combobox', { name: '创建期间' }))
     fireEvent.click(await screen.findByText(/2026-03/))
 
     expect(screen.getByText('March account')).toBeInTheDocument()
@@ -248,7 +248,7 @@ describe('AccountsTab account form', () => {
       </QueryClientProvider>,
     )
 
-    fireEvent.mouseDown(screen.getByRole('combobox', { name: 'Created at' }))
+    fireEvent.mouseDown(screen.getByRole('combobox', { name: '创建期间' }))
     fireEvent.click(await screen.findByText(/2026-03（2026-03-01/))
     fireEvent.click(screen.getByRole('button', { name: /导出$/ }))
     await waitFor(() => expect(apiFetch).toHaveBeenCalledWith(

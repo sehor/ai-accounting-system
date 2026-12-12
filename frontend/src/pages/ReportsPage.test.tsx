@@ -49,8 +49,12 @@ describe('reportRowKey', () => {
 })
 
 describe('formatReportAmount', () => {
-  it('leaves zero values blank and formats Chinese financial amounts', () => {
-    expect(formatReportAmount('0')).toBe('')
+  it('distinguishes zero values from missing data and formats Chinese financial amounts', () => {
+    expect(formatReportAmount('0')).toBe('—')
+    expect(formatReportAmount('0', true)).toBe('')
+    expect(formatReportAmount('12345.67', true)).toBe('12,345.67')
+    expect(formatReportAmount(null)).toBe('')
+    expect(formatReportAmount('  ')).toBe('')
     expect(formatReportAmount('-1234.5')).toBe('-1,234.50')
     expect(formatReportAmount(2206174.35)).toBe('2,206,174.35')
   })
@@ -68,7 +72,7 @@ function cashFlowStatement(overrides: Record<string, unknown> = {}) {
     {
       key: 'OPERATING', title: '一、经营活动产生的现金流量',
       lines: [
-        detail('cf-1', 1, '1000.5', '200.25'),
+        { ...detail('cf-1', 1, '1000.5', '200.25'), rowType: 'SECTION' },
         detail('cf-2', 2),
         detail('cf-3', 3),
         detail('cf-4', 4),
@@ -199,15 +203,15 @@ describe('ReportsPage cash-flow', () => {
     expect(screen.getByText('数据完整')).toBeInTheDocument()
   })
 
-  it('keeps zero amounts blank inside the table', async () => {
+  it('marks zero amounts with a dash inside the table', async () => {
     installBackend()
     renderPage()
     await waitFor(() => expect(document.querySelector('.cash-flow-statement-table')).not.toBeNull())
     const table = document.querySelector('.cash-flow-statement-table')!
     const row = Array.from(table.querySelectorAll('tbody tr')).find((tr) => tr.textContent?.includes('项目 2'))!
     const cells = Array.from(row.querySelectorAll('td')).map((td) => td.textContent)
-    expect(cells[2]).toBe('')
-    expect(cells[3]).toBe('')
+    expect(cells[2]).toBe('—')
+    expect(cells[3]).toBe('—')
   })
 
   it('shows the INCOMPLETE warning with per-column counts and expandable located samples', async () => {

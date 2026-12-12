@@ -1,6 +1,7 @@
-import { DownloadOutlined, PlusOutlined, UploadOutlined } from '@ant-design/icons'
+import { DownloadOutlined, PlusOutlined, SearchOutlined, SortAscendingOutlined, UploadOutlined } from '@ant-design/icons'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Alert, App as AntApp, Button, Card, Checkbox, Empty, Input, Modal, Pagination, Space, Table, Tag, Typography, Upload } from 'antd'
+import { Alert, App as AntApp, Button, Card, Checkbox, DatePicker, Empty, Input, Modal, Pagination, Space, Table, Tag, Typography, Upload } from 'antd'
+import dayjs from 'dayjs'
 import { useMemo, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { ApiError, apiData, apiHeaders, apiResponse, createIdempotencyKey, openApiClient } from '../api/client'
@@ -12,8 +13,6 @@ import { useWorkspaceTabs } from '../components/workspaceTabs'
 import { isSourceVoucher, isVoucherDeletable, voucherSourceLabel } from '../features/vouchers/source'
 import { VoucherRenumberModal } from './VoucherRenumberModal'
 
-type Account = components['schemas']['Account']
-type KingdeeImportResult = components['schemas']['KingdeeImportResult']
 type Voucher = components['schemas']['Voucher']
 type VoucherLine = components['schemas']['VoucherLineResponse']
 
@@ -233,73 +232,102 @@ export function VoucherListPage() {
   }
 
   return <section className="financial-page" aria-labelledby="voucher-list-title">
-    <div className="financial-toolbar voucher-toolbar">
-      <Typography.Title id="voucher-list-title" level={1}>查凭证</Typography.Title>
-      <PeriodRangeSelector
-        periodFrom={periodFrom}
-        periodTo={periodTo}
-        periods={periods.data || []}
-        loading={periods.isLoading}
-        refreshing={query.isFetching}
-        onChange={setPeriodRange}
-        onRefresh={() => void query.refetch()}
-      />
-      <Space wrap>
-        <Input aria-label="凭证关键字" value={keyword} allowClear placeholder="摘要、字号或凭证字"
-          onChange={(event) => setFilter('keyword', event.target.value)} />
-        <Input aria-label="开始日期" type="date" value={startDate}
-          onChange={(event) => setFilter('startDate', event.target.value)} />
-        <Input aria-label="结束日期" type="date" value={endDate}
-          onChange={(event) => setFilter('endDate', event.target.value)} />
-      </Space>
-      <Space className="financial-toolbar-actions" wrap>
-        <Upload accept=".xls,.xlsx" showUploadList={false} beforeUpload={(file) => {
-          const name = file.name.toLowerCase()
-          if ((!name.endsWith('.xls') && !name.endsWith('.xlsx')) || file.size > 10 * 1024 * 1024) {
-            message.error('仅支持不超过 10 MiB 的 .xls/.xlsx 文件')
-            return Upload.LIST_IGNORE
-          }
-          importKingdee.mutate(file)
-          return false
-        }}><Button icon={<UploadOutlined />} loading={importKingdee.isPending}>导入金蝶凭证</Button></Upload>
-        <Button icon={<DownloadOutlined />} loading={exportKingdee.isPending}
-          disabled={!effectiveStartDate || !effectiveEndDate} onClick={() => setExportOpen(true)}>导出金蝶凭证</Button>
-        {['OWNER', 'EDITOR'].includes(role.data?.role || '') && <Button onClick={() => setRenumberOpen(true)}>整理凭证号</Button>}
-        {reviewable.length > 0 && <Button onClick={() => setBulkAction('approve')}>批量审核</Button>}
-        {postable.length > 0 && <Button loading={batch.isPending} onClick={() => batch.mutate({ action: 'post', selectedVouchers: postable })}>批量记账</Button>}
-        {deletable.length > 0 && <Button danger loading={batch.isPending} onClick={() => setBulkAction('delete')}>批量删除</Button>}
-        <Button type="primary" icon={<PlusOutlined />} onClick={() => navigate(`/ledgers/${ledgerId}/vouchers/new`)}>新建凭证</Button>
+    <div className="page-heading voucher-list-heading">
+      <div>
+        <div className="page-heading-title-row">
+          <Typography.Title id="voucher-list-title" level={1}>查凭证</Typography.Title>
+          <span className="voucher-count-pill">{total} 张</span>
+        </div>
+      </div>
+      <Space className="voucher-list-actions" size={8} wrap>
+        <div className="voucher-secondary-actions">
+          <Upload accept=".xls,.xlsx" showUploadList={false} beforeUpload={(file) => {
+            const name = file.name.toLowerCase()
+            if ((!name.endsWith('.xls') && !name.endsWith('.xlsx')) || file.size > 10 * 1024 * 1024) {
+              message.error('仅支持不超过 10 MiB 的 .xls/.xlsx 文件')
+              return Upload.LIST_IGNORE
+            }
+            importKingdee.mutate(file)
+            return false
+          }}><Button icon={<UploadOutlined />} loading={importKingdee.isPending}>导入金蝶凭证</Button></Upload>
+          <Button icon={<DownloadOutlined />} loading={exportKingdee.isPending}
+            disabled={!effectiveStartDate || !effectiveEndDate}
+            onClick={() => setExportOpen(true)}>导出金蝶凭证</Button>
+          {['OWNER', 'EDITOR'].includes(role.data?.role || '') && <Button icon={<SortAscendingOutlined />} onClick={() => setRenumberOpen(true)}>整理凭证号</Button>}
+        </div>
+        <Button type="primary" icon={<PlusOutlined />} onClick={() => navigate(`/ledgers/${ledgerId}/vouchers/new`)}>录凭证</Button>
       </Space>
     </div>
     {query.isError && <Alert type="error" showIcon message="凭证列表读取失败" />}
     <Card className="financial-grid-card voucher-grid-card">
+      <div className="voucher-filters">
+        <PeriodRangeSelector
+          periodFrom={periodFrom}
+          periodTo={periodTo}
+          periods={periods.data || []}
+          loading={periods.isLoading}
+          refreshing={query.isFetching}
+          onChange={setPeriodRange}
+          onRefresh={() => void query.refetch()}
+        />
+        <div className="voucher-filter-fields">
+          <Input aria-label="凭证关键字" value={keyword} allowClear prefix={<SearchOutlined />} placeholder="搜索摘要、字号或凭证字"
+            onChange={(event) => setFilter('keyword', event.target.value)} />
+          <DatePicker
+            aria-label="开始日期"
+            placeholder="开始日期"
+            value={startDate ? dayjs(startDate) : null}
+            onChange={(value) => setFilter('startDate', value ? value.format('YYYY-MM-DD') : '')}
+          />
+          <DatePicker
+            aria-label="结束日期"
+            placeholder="结束日期"
+            value={endDate ? dayjs(endDate) : null}
+            onChange={(value) => setFilter('endDate', value ? value.format('YYYY-MM-DD') : '')}
+          />
+        </div>
+      </div>
+      {selectedKeys.length > 0 && <div className="voucher-bulk-bar">
+        <div className="voucher-bulk-summary">
+          <span>已选择 <strong>{selectedKeys.length}</strong> 张凭证</span>
+          <Button type="link" size="small" onClick={() => setSelectedKeys([])}>取消选择</Button>
+        </div>
+        <Space size={8} wrap>
+          {reviewable.length > 0 && <Button size="small" onClick={() => setBulkAction('approve')}>批量审核</Button>}
+          {postable.length > 0 && <Button size="small" type="primary" loading={batch.isPending} onClick={() => batch.mutate({ action: 'post', selectedVouchers: postable })}>批量记账</Button>}
+          {deletable.length > 0 && <Button size="small" danger loading={batch.isPending} onClick={() => setBulkAction('delete')}>批量删除</Button>}
+        </Space>
+      </div>}
       <Table<DisplayRow>
         rowKey="key"
         size="small"
         className="financial-table voucher-table"
+        rowClassName={(row) => (row.lineIndex === 0 ? 'voucher-group-start' : '')}
         loading={query.isLoading || !periodFrom || !periodTo}
         dataSource={rows}
         locale={{ emptyText: <Empty description={`${rangeLabel}没有凭证数据`} /> }}
         pagination={false}
-        scroll={{ x: 1260 }}
+        tableLayout="fixed" scroll={{ x: 774 }}
         columns={[
           { title: <Checkbox aria-label="选择本页全部凭证" checked={vouchers.length > 0 && selectedKeys.length === vouchers.length}
               indeterminate={selectedKeys.length > 0 && selectedKeys.length < vouchers.length}
-              onChange={(event) => selectAll(event.target.checked)} />, width: 44, align: 'center', onCell: mergedCell,
+              onChange={(event) => selectAll(event.target.checked)} />, width: 36, align: 'center', onCell: mergedCell,
             render: (_, row) => row.lineIndex === 0 ? <Checkbox aria-label={`选择凭证 ${row.voucher.voucherType}-${row.voucher.voucherNumber}`}
               checked={selectedKeys.includes(row.voucher.id)} onChange={(event) => toggleVoucher(row.voucher.id, event.target.checked)} /> : null },
-          { title: '日期', width: 110, onCell: mergedTopCell, render: (_, row) => row.lineIndex === 0 ? row.voucher.voucherDate : null },
-          { title: '凭证字号', width: 150, onCell: mergedTopCell, render: (_, row) => row.lineIndex === 0
-            ? <Space direction="vertical" size={2}>
-                <Link to={`/ledgers/${ledgerId}/vouchers/${row.voucher.id}`}>{row.voucher.voucherType}-{row.voucher.voucherNumber}</Link>
+          { title: '日期', width: 100, onCell: mergedTopCell, render: (_, row) => row.lineIndex === 0 ? row.voucher.voucherDate : null },
+          { title: '凭证字号', width: 80, onCell: mergedTopCell, render: (_, row) => row.lineIndex === 0
+            ? <Space direction="vertical" size={4}>
+                <Link className="voucher-no-link" to={`/ledgers/${ledgerId}/vouchers/${row.voucher.id}`}>{row.voucher.voucherType}-{row.voucher.voucherNumber}</Link>
                 {isSourceVoucher(row.voucher) && <Tag color="blue">{voucherSourceLabel(row.voucher.sourceType)}</Tag>}
               </Space>
             : null },
-          { title: '摘要', width: 260, render: (_, row) => row.line?.summary || row.voucher.summary || '—' },
-          { title: '科目', width: 360, render: (_, row) => accountLabel(row.line?.accountId) },
-          { title: '借方金额', width: 140, align: 'right', render: (_, row) => row.line?.side === 'DEBIT' ? amount(row.line.baseAmount) : '' },
-          { title: '贷方金额', width: 140, align: 'right', render: (_, row) => row.line?.side === 'CREDIT' ? amount(row.line.baseAmount) : '' },
-          { title: '操作', width: 120, fixed: 'right', onCell: mergedCell, render: (_, row) => {
+          { title: '摘要', width: '19%', render: (_, row) => row.line?.summary || row.voucher.summary || '—' },
+          { title: '科目', render: (_, row) => accountLabel(row.line?.accountId) },
+          { title: '借方金额', width: '14%', align: 'right', render: (_, row) => row.line?.side === 'DEBIT'
+            ? <span className="voucher-amount-debit" data-negative={Number(row.line.baseAmount) < 0}>{amount(row.line.baseAmount)}</span> : '' },
+          { title: '贷方金额', width: '14%', align: 'right', render: (_, row) => row.line?.side === 'CREDIT'
+            ? <span className="voucher-amount-credit" data-negative={Number(row.line.baseAmount) < 0}>{amount(row.line.baseAmount)}</span> : '' },
+          { title: '操作', width: 68, align: 'center', onCell: mergedCell, render: (_, row) => {
             if (row.lineIndex !== 0) return null
             if (isSourceVoucher(row.voucher)) {
               const reason = `来源凭证（${voucherSourceLabel(row.voucher.sourceType)}）由来源业务托管，不可直接删除`

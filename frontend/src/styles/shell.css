@@ -1,0 +1,361 @@
+/* =========================================================================
+   App Shell — Dark Sider + Elevated Light Workspace
+   ========================================================================= */
+.app-shell {
+  position: relative;
+  min-height: 100vh;
+  background: var(--canvas);
+}
+.workspace-layout {
+  min-width: 0;
+  background: var(--canvas);
+}
+
+.app-shell .main-sider {
+  background: var(--sider-bg) !important;
+  border-right: 1px solid var(--sider-border);
+}
+.app-shell .main-sider > .ant-layout-sider-children {
+  display: flex;
+  flex-direction: column;
+  height: 100vh;
+  position: sticky;
+  top: 0;
+}
+.app-shell .main-sider.ant-layout-sider-zero-width { visibility: hidden; }
+
+.brand-mark {
+  height: var(--header-height);
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 0 16px;
+  color: var(--sider-text-strong);
+  border-bottom: 1px solid var(--sider-border);
+  white-space: nowrap;
+  flex-shrink: 0;
+  overflow: hidden;
+}
+.brand-mark-collapsed {
+  justify-content: center;
+  padding: 0 8px;
+}
+.brand-icon {
+  display: inline-grid;
+  flex: 0 0 30px;
+  height: 30px;
+  place-items: center;
+  border-radius: 8px;
+  background: var(--accent);
+  color: #fff;
+  font-size: 16px;
+}
+.brand-text {
+  display: flex;
+  flex-direction: column;
+  line-height: 1.15;
+  min-width: 0;
+}
+.brand-name {
+  font-size: 15px;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+  color: #ffffff;
+}
+.brand-sub {
+  font-size: 11px;
+  font-weight: 500;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: #a3afc2;
+  margin-top: 2px;
+}
+
+.sider-menu-scroll {
+  flex: 1;
+  overflow-y: auto;
+  overflow-x: hidden;
+  padding: 10px 0 12px;
+}
+.sider-menu-scroll::-webkit-scrollbar-thumb {
+  background: rgba(148, 163, 184, 0.22);
+}
+
+.main-sider .ant-menu.ant-menu-root {
+  background: transparent;
+  border-inline-end: 0;
+}
+.main-sider .ant-menu-dark .ant-menu-item,
+.main-sider .ant-menu-dark .ant-menu-submenu-title {
+  margin-block: 3px;
+  font-weight: 500;
+  transition: background-color 0.16s ease, color 0.16s ease;
+}
+.main-sider .ant-menu-dark .ant-menu-item-selected {
+  position: relative;
+  background: var(--accent);
+  color: #ffffff;
+  font-weight: 600;
+}
+.main-sider .ant-menu-dark .ant-menu-submenu-selected > .ant-menu-submenu-title {
+  color: #f8fafc;
+}
+.main-sider .ant-menu-dark .ant-menu-sub {
+  background: transparent !important;
+  border-radius: 8px;
+  margin: 0;
+  padding: 2px 0;
+}
+.main-sider .ant-menu-dark .ant-menu-sub .ant-menu-item {
+  height: 34px;
+  line-height: 34px;
+  font-size: 13px;
+  padding-left: 40px !important;
+}
+
+.sider-footer {
+  padding: 10px 12px;
+  border-top: 1px solid var(--sider-border);
+  flex-shrink: 0;
+}
+.sider-ledgers-btn {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 8px;
+  height: 36px;
+  padding: 0 12px;
+  border: 1px solid rgba(148, 163, 184, 0.18);
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.04);
+  color: #cbd5e1;
+  font-size: 12.5px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: all 0.16s ease;
+}
+.sider-ledgers-btn:hover {
+  background: rgba(255, 255, 255, 0.1);
+  border-color: rgba(148, 163, 184, 0.32);
+  color: #ffffff;
+}
+.sider-ledgers-btn-collapsed {
+  justify-content: center;
+  padding: 0;
+}
+
+/* Header */
+.app-header {
+  height: var(--header-height);
+  padding: 0 20px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  background: var(--surface);
+  border-bottom: 1px solid var(--line);
+  line-height: normal;
+  position: sticky;
+  top: 0;
+  z-index: 15;
+}
+.app-header-context {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+.sider-collapse-trigger {
+  color: var(--ink-secondary);
+  border-radius: 7px;
+}
+.sider-collapse-trigger:hover {
+  background: var(--canvas) !important;
+  color: var(--ink) !important;
+}
+.app-header .mobile-menu-trigger { display: none; }
+
+.ledger-context-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.ledger-context-label {
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--muted);
+  white-space: nowrap;
+}
+.ledger-select {
+  width: 220px;
+  min-width: 0;
+}
+.ledger-select .ant-select-selector {
+  border-color: transparent !important;
+  background: transparent !important;
+  box-shadow: none !important;
+  font-weight: 600;
+  color: var(--ink);
+  padding-inline: 4px !important;
+}
+.ledger-standard-badge {
+  margin-inline-end: 2px;
+  font-size: 11px;
+  font-weight: 500;
+  border-radius: 5px;
+  border: none;
+  background: var(--accent-tint);
+  color: var(--accent);
+}
+
+.app-header-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-shrink: 0;
+}
+.header-quick-voucher {
+  border-radius: 7px;
+  font-weight: 500;
+}
+.header-divider {
+  width: 1px;
+  height: 20px;
+  background: var(--line);
+}
+.app-header-user {
+  cursor: pointer;
+  background: transparent;
+  color: var(--muted);
+  border: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+.app-header .ant-avatar {
+  background: var(--accent-tint);
+  color: var(--accent);
+  font-weight: 600;
+  font-size: 12px;
+}
+.current-user {
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--ink);
+}
+/* Workspace Tabs Bar */
+.workspace-tabs-bar {
+  height: var(--workspace-tabs-height);
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 16px;
+  background: var(--surface-subtle);
+  border-bottom: 1px solid var(--line);
+}
+.workspace-tabs-bar .ant-tabs {
+  min-width: 0;
+  flex: 1;
+  align-self: stretch;
+}
+.workspace-tabs-bar .ant-tabs .ant-tabs-nav {
+  margin: 0;
+  height: 100%;
+}
+.workspace-tabs-bar .ant-tabs .ant-tabs-nav::before {
+  border-bottom: 0;
+}
+.workspace-tabs-bar .ant-tabs-card > .ant-tabs-nav .ant-tabs-tab {
+  height: 100%;
+  margin: 0 4px 0 0;
+  padding: 0 12px;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  border-radius: 0;
+  background: transparent;
+  color: var(--muted);
+  font-size: 12.5px;
+  transition: all 0.15s ease;
+}
+.workspace-tabs-bar .ant-tabs-card > .ant-tabs-nav .ant-tabs-tab:hover {
+  background: rgba(226, 232, 240, 0.6);
+  color: var(--ink);
+}
+.workspace-tabs-bar .ant-tabs-card > .ant-tabs-nav .ant-tabs-tab-active {
+  background: var(--surface);
+  border-bottom-color: var(--accent);
+  color: var(--accent);
+}
+.workspace-tabs-bar .ant-tabs-tab-active .ant-tabs-tab-btn {
+  font-weight: 600;
+  color: var(--accent);
+}
+.workspace-tabs-bar .ant-tabs-tab-remove {
+  margin-inline-start: 6px;
+  font-size: 10px;
+  color: var(--muted);
+}
+.workspace-tabs-bar .ant-tabs-tab-remove:hover {
+  color: var(--danger-color);
+}
+.workspace-tabs-menu-btn {
+  height: 28px;
+  width: 28px;
+  border-radius: 6px;
+  border-color: var(--line);
+  color: var(--muted);
+}
+
+/* Main Content Area */
+.app-content {
+  min-width: 0;
+  padding: 16px 20px 24px;
+  overflow: auto;
+}
+.app-content > .ant-card,
+.workspace-panel .ant-card {
+  border-color: var(--line);
+  border-radius: var(--radius-card);
+  box-shadow: var(--shadow-card);
+}
+
+.page-heading {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 16px;
+  margin-bottom: 18px;
+}
+.page-heading-title-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.page-heading h1.ant-typography,
+.financial-toolbar h1.ant-typography,
+.accounts-page > h1.ant-typography {
+  margin: 0;
+  color: var(--ink);
+  font-size: 20px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  line-height: 1.3;
+}
+.page-heading h1 + .ant-typography {
+  display: inline-block;
+  margin-top: 4px;
+  font-size: 13px;
+}
+.app-content .ant-alert + .ant-card { margin-top: 14px; }
+
+
+.route-loading { display: flex; min-height: 40vh; justify-content: center; }
+.app-header-user .anticon-down { font-size: 10px; }
+.app-shell .main-sider .ant-menu-sub .ant-menu-item { margin-block: 1px; }
+.app-shell .main-sider .ant-menu-sub .ant-menu-item .anticon { display: none; }
+.app-shell .main-sider .ant-menu-sub .ant-menu-title-content { margin-inline-start: 0; }

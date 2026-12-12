@@ -1,3 +1,4 @@
+import { ActiveTag, EmptyState, FilterBar } from '../components/WorkspaceUi'
 import { Alert, App, Button, Card, Checkbox, Form, Input, Modal, Select, Space, Table, Tag, Tooltip, Upload } from 'antd'
 import { DownloadOutlined, PlusOutlined, UploadOutlined } from '@ant-design/icons'
 import { useMutation, useQuery } from '@tanstack/react-query'
@@ -307,87 +308,103 @@ export function AccountsTab({ ledgerId, session, accounts, dimensionTypes, perio
   }
 
   return <Space direction="vertical" size={12} style={{ width: '100%' }}>
-    <Card>
-      <Space wrap>
-        <Input.Search allowClear placeholder="搜索编码或名称" value={search} onChange={(event) => setSearch(event.target.value)} style={{ width: 240 }} />
-        <Select allowClear placeholder="状态" onChange={setStatus} style={{ width: 120 }}
-          options={[{ value: 'ACTIVE', label: '启用' }, { value: 'INACTIVE', label: '停用' }]} />
+    <div className="financial-grid-card account-tools">
+      <FilterBar actions={<>
+        <Button disabled={filtering || !tree.length} onClick={() => setExpandedRowKeys(expandedRowKeys.length ? [] : expandedKeysFor(tree))}>
+          {filtering || expandedRowKeys.length ? '收起全部' : '展开全部'}
+        </Button>
         {writable && <Button type="primary" icon={<PlusOutlined />} onClick={() => openCreate(null)}>新增一级科目</Button>}
-        <Select value={format} onChange={setFormat} style={{ width: 120 }}
-          options={[{ value: 'STANDARD', label: '标准格式' }, { value: 'KINGDEE', label: '金蝶格式' }]} />
-        <Select value={importMode} onChange={setImportMode} style={{ width: 160 }}
-          options={[
-            { value: 'APPEND', label: '增量追加' },
-            {
-              value: 'OVERWRITE',
-              label: eligibilityQuery.data && !eligibilityQuery.data.eligible
-                ? '全量重构（不可用）'
-                : '全量重构（空账套）',
-            },
-          ]} />
-        {importMode === 'OVERWRITE' && eligibilityQuery.data && !eligibilityQuery.data.eligible && (
-          <Tooltip title={`账套不满足全量重构条件：${eligibilityQuery.data.blockers.map((b) => b.message).join('；')}`}>
-            <Tag color="error">不可重构</Tag>
-          </Tooltip>
-        )}
+      </>}>
+        <Input.Search allowClear placeholder="搜索编码或名称" value={search} onChange={(event) => setSearch(event.target.value)} style={{ width: 240 }} />
+        <Select allowClear value={status} placeholder="全部状态" onChange={setStatus} style={{ width: 120 }}
+          options={[{ value: 'ACTIVE', label: '启用' }, { value: 'INACTIVE', label: '停用' }]} />
+
         <Tooltip title="仅导出在所选会计期间创建的科目">
-          <span>Created at</span>
+          <span>创建期间</span>
         </Tooltip>
-        <Select allowClear aria-label="Created at" placeholder="全部期间" value={createdInPeriodId}
-          onChange={setCreatedInPeriodId} style={{ width: 230 }}
+        <Select allowClear aria-label="创建期间" placeholder="全部期间" popupMatchSelectWidth={298} value={createdInPeriodId}
+          onChange={setCreatedInPeriodId} style={{ width: 144 }}
           options={periods.map((period) => ({
             value: period.id,
             label: `${period.periodCode}（${period.startDate} ~ ${period.endDate}）`,
           }))} />
+        {filtering && <Button type="link" onClick={() => {
+          setSearch('')
+          setStatus(undefined)
+          setCreatedInPeriodId(undefined)
+        }}>重置</Button>}
+      </FilterBar>
+      <div className="account-transfer">
+        <span>科目文件</span>
+        <Select value={format} onChange={setFormat} style={{ width: 120 }}
+          options={[{ value: 'STANDARD', label: '标准格式' }, { value: 'KINGDEE', label: '金蝶格式' }]} />
         <Button icon={<DownloadOutlined />} onClick={() => void download('account-import-template')}>下载模板</Button>
         <Button icon={<DownloadOutlined />} onClick={() => void download('account-export')}>导出</Button>
-        {writable && <Upload accept={format === 'KINGDEE' ? '.xls,.xlsx' : '.xlsx'} showUploadList={false} beforeUpload={(file) => {
-          const name = file.name.toLowerCase()
-          if ((!name.endsWith('.xlsx') && (format !== 'KINGDEE' || !name.endsWith('.xls'))) || file.size > 10 * 1024 * 1024) {
-            message.error(format === 'KINGDEE' ? '仅支持不超过 10 MiB 的 .xls/.xlsx 文件' : '仅支持不超过 10 MiB 的 .xlsx 文件')
-            return Upload.LIST_IGNORE
-          }
-          upload.mutate(file)
-          return false
-        }}>
-          <Button icon={<UploadOutlined />} loading={upload.isPending}>上传预检</Button>
-        </Upload>}
-      </Space>
-    </Card>
+        {writable && <>
+          <Select value={importMode} onChange={setImportMode} style={{ width: 160 }}
+            options={[
+              { value: 'APPEND', label: '增量追加' },
+              {
+                value: 'OVERWRITE',
+                label: eligibilityQuery.data && !eligibilityQuery.data.eligible
+                  ? '全量重构（不可用）'
+                  : '全量重构（空账套）',
+              },
+            ]} />
+          {importMode === 'OVERWRITE' && eligibilityQuery.data && !eligibilityQuery.data.eligible && (
+            <Tooltip title={`账套不满足全量重构条件：${eligibilityQuery.data.blockers.map((b) => b.message).join('；')}`}>
+              <Tag color="error">不可重构</Tag>
+            </Tooltip>
+          )}
+          <Upload accept={format === 'KINGDEE' ? '.xls,.xlsx' : '.xlsx'} showUploadList={false} beforeUpload={(file) => {
+            const name = file.name.toLowerCase()
+            if ((!name.endsWith('.xlsx') && (format !== 'KINGDEE' || !name.endsWith('.xls'))) || file.size > 10 * 1024 * 1024) {
+              message.error(format === 'KINGDEE' ? '仅支持不超过 10 MiB 的 .xls/.xlsx 文件' : '仅支持不超过 10 MiB 的 .xlsx 文件')
+              return Upload.LIST_IGNORE
+            }
+            upload.mutate(file)
+            return false
+          }}>
+            <Button icon={<UploadOutlined />} loading={upload.isPending}>上传预检</Button>
+          </Upload>
+        </>}
+      </div>
+    </div>
     {accounts.some((account) => account.legacyCode) &&
       <Alert showIcon type="warning" message="存在无法自动推断层级的遗留编码；可继续记账，但已使用科目的核心属性会锁定。" />}
-    <Table<AccountTree>
+    <div className="financial-grid-card">
+    <Table<AccountTree> className="financial-table account-tree" size="small" tableLayout="fixed"
+      locale={{ emptyText: <EmptyState>{filtering ? '没有匹配的科目' : '此类别暂无科目'}</EmptyState> }}
+      rowClassName={(row) => row.children?.length ? 'account-parent' : ''}
       rowKey="id"
       loading={loading}
       dataSource={tree}
       pagination={false}
       expandable={{
-        expandedRowKeys: visibleExpandedKeys,
+        indentSize: 12, expandedRowKeys: visibleExpandedKeys,
         onExpandedRowsChange: (keys) => setExpandedRowKeys(keys.map(String)),
       }}
       columns={[
-        { title: '编码', dataIndex: 'code', render: (value, account) =>
-          <Space>{value}{account.legacyCode && <Tag color="warning">遗留</Tag>}</Space> },
+        { title: '编码', width: 166, dataIndex: 'code', render: (value, account) =>
+          <><span>{value}</span>{account.legacyCode && <Tag color="warning">遗留</Tag>}</> },
         { title: '名称', dataIndex: 'name' },
-        { title: '类别 / 余额方向', render: (_, account) =>
-          `${ACCOUNT_CATEGORY_LABELS[account.category as AccountCategoryTab] || account.category} / ${account.normalBalance === 'CREDIT' ? '贷' : '借'}` },
-        { title: '控制', render: (_, account) => <Space wrap>
+        { title: '余额方向', width: 84, render: (_, account) => account.normalBalance === 'CREDIT' ? '贷' : '借' },
+        { title: '控制', width: 124, render: (_, account) => <Space wrap size={4}>
           {account.cashFlowRequired && <Tag>现金流</Tag>}
           {account.quantityEnabled && <Tag>数量：{account.unitName}</Tag>}
           {account.dimensionRequirements.map((item) =>
             <Tag key={item.dimensionTypeId}>{item.name}{item.required ? '*' : ''}</Tag>)}
         </Space> },
-        { title: '状态', render: (_, account) =>
-          <Tag color={account.status === 'ACTIVE' ? 'green' : 'default'}>{account.status}</Tag> },
-        ...(writable ? [{ title: '操作', render: (_: unknown, account: AccountTree) => <Space wrap>
-          <Button size="small" onClick={() => openEdit(account)}>编辑</Button>
+        { title: '状态', width: 72, render: (_, account) => <ActiveTag status={account.status} /> },
+        ...(writable ? [{ title: '操作', width: 228, render: (_: unknown, account: AccountTree) => <Space size={0}>
+          <Button type="link" size="small" onClick={() => openEdit(account)}>编辑</Button>
           {account.level < 4 && <Tooltip title={account.hasBusinessUsage ? '已有业务，不能再新增子科目' : ''}>
-            <Button size="small" disabled={account.hasBusinessUsage} onClick={() => openCreate(account)}>新增子科目</Button>
+            <Button type="link" size="small" disabled={account.hasBusinessUsage} onClick={() => openCreate(account)}>新增子科目</Button>
           </Tooltip>}
-          <Button size="small" onClick={() => patchStatus.mutate({
+          <Button type="link" size="small" onClick={() => patchStatus.mutate({
             account, next: account.status === 'ACTIVE' ? 'INACTIVE' : 'ACTIVE',
           })}>{account.status === 'ACTIVE' ? '停用' : '启用'}</Button>
-          <Button size="small" danger disabled={account.isTemplate || !account.isLeaf || account.hasBusinessUsage}
+          <Button type="link" size="small" danger disabled={account.isTemplate || !account.isLeaf || account.hasBusinessUsage}
             onClick={() => modal.confirm({
               title: `删除科目 ${account.code}？`,
               content: '删除后不可恢复。',
@@ -397,7 +414,8 @@ export function AccountsTab({ ledgerId, session, accounts, dimensionTypes, perio
         </Space> }] : []),
       ]}
     />
-    <Modal title={editing ? `编辑 ${editing.code}` : parent ? `新增 ${parent.code} 的子科目` : '新增一级科目'}
+    </div>
+    <Modal width={600} title={editing ? `编辑 ${editing.code}` : parent ? `新增 ${parent.code} 的子科目` : '新增一级科目'}
       open={formOpen} onCancel={() => setFormOpen(false)} onOk={() => form.submit()}
       confirmLoading={save.isPending} destroyOnHidden>
       <Form form={form} layout="vertical" onFinish={(value) => save.mutate(value)}>

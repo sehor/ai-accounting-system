@@ -1,27 +1,26 @@
 import {
-  App as AntApp, Avatar, Button, Dropdown, Layout, Menu, Select, Space, Spin, Tabs, Typography,
+  App as AntApp, Avatar, Button, Dropdown, Layout, Menu, Select, Spin, Tabs, Tag, Tooltip, Typography,
 } from 'antd'
 import {
-  BankOutlined, BookOutlined, DownOutlined, FileSearchOutlined, FileTextOutlined,
-  HddOutlined, HomeOutlined, LogoutOutlined, MenuOutlined, PlusSquareOutlined, SettingOutlined, TeamOutlined,
+  ApartmentOutlined, AppstoreOutlined, BarChartOutlined, BookOutlined, DashboardOutlined,
+  DatabaseOutlined, DownOutlined, EditOutlined, FileAddOutlined, LogoutOutlined,
+  MenuFoldOutlined, MenuOutlined, MenuUnfoldOutlined, PaperClipOutlined, PlusOutlined,
+  ReadOutlined, SafetyCertificateOutlined, SettingOutlined, TeamOutlined, UnorderedListOutlined,
 } from '@ant-design/icons'
-import { useQuery } from '@tanstack/react-query'
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { skipToken, useQuery } from '@tanstack/react-query'
+import { Suspense, useEffect, useMemo, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 import { useLocation, useNavigate, useOutlet } from 'react-router-dom'
 import { apiData, apiHeaders, openApiClient } from '../api/client'
-import type { components } from '../api/generated'
 import { useAuth } from '../auth/AuthProvider'
 import { logoutOidc, isOidcConfigured } from '../auth/session'
 import { clearWorkspaceTabDirty, isWorkspaceTabDirty } from './workspaceDirty'
-
-type Ledger = components['schemas']['LedgerResponse']
-type User = components['schemas']['CurrentUser']
 import { WorkspaceTabSearchProvider } from './workspaceSearch'
 import { WorkspaceTabsProvider } from './workspaceTabs'
 
 const { Header, Sider, Content } = Layout
 const TAB_STORAGE_PREFIX = 'ai-accounting.tabs.'
+const DEFAULT_OPEN_KEYS = ['vouchers-group']
 
 type WorkspaceTab = {
   id: string
@@ -41,7 +40,7 @@ export function describeTab(pathname: string, search: string): WorkspaceTab | un
   const location = `${pathname}${search}`
   if (pathname === `${base}/overview`) return { id: 'home', title: '首页', location, closable: false }
   if (pathname === `${base}/vouchers`) return { id: 'vouchers', title: '查凭证', location, closable: true }
-  if (pathname === `${base}/vouchers/new`) return { id: 'voucher-new', title: '新增凭证', location, closable: true }
+  if (pathname === `${base}/vouchers/new`) return { id: 'voucher-new', title: '录凭证', location, closable: true }
   const voucherId = pathname.match(/\/vouchers\/([^/]+)$/)?.[1]
   if (voucherId) return { id: `voucher-${voucherId}`, title: `凭证 ${voucherId.slice(0, 6)}`, location, closable: true }
   const bookType = pathname.match(/\/books\/([^/]+)$/)?.[1]
@@ -75,6 +74,22 @@ function readTabs(storageKey: string): WorkspaceTab[] {
   }
 }
 
+function standardLabel(code?: string): string | undefined {
+  if (!code) return undefined
+  const upper = code.toUpperCase()
+  if (upper === 'SME') return '小企业准则'
+  if (upper === 'CAS' || upper === 'GENERAL') return '企业准则'
+  return upper
+}
+
+function VoucherTabTitle({ ledgerId, voucherId }: { ledgerId: string; voucherId: string }) {
+  // Observe the editor's cached voucher without fetching every restored tab.
+  const { data } = useQuery<{ voucherType: string; voucherNumber: string | number }>({
+    queryKey: ['voucher', ledgerId, voucherId], queryFn: skipToken,
+  })
+  return data ? `凭证 ${data.voucherType}-${data.voucherNumber}` : '凭证详情'
+}
+
 export function AppShell() {
   const { session, signOut } = useAuth()
   const navigate = useNavigate()
@@ -86,6 +101,8 @@ export function AppShell() {
   const [tabs, setTabs] = useState<WorkspaceTab[]>([])
   const [tabsLedgerId, setTabsLedgerId] = useState<string>()
   const [menuCollapsed, setMenuCollapsed] = useState(false)
+  const [isMobile, setIsMobile] = useState(false)
+  const [openKeys, setOpenKeys] = useState<string[]>(DEFAULT_OPEN_KEYS)
   const cache = useRef(new Map<string, ReactNode>())
   const currentTab = describeTab(location.pathname, location.search)
   const currentTabId = currentTab?.id
@@ -175,11 +192,24 @@ export function AppShell() {
     if (path.includes('/accounts')) return 'accounts'
     if (path.includes('/settings')) return 'settings'
     if (path.includes('/audit')) return 'audit'
+    if (path === '/ledgers') return 'ledgers'
     if (path.startsWith('/admin')) return 'admin'
     return 'overview'
   }, [location.pathname])
 
-  const go = (suffix: string) => ledgerId && navigate(`/ledgers/${ledgerId}/${suffix}`)
+  const activeGroup = location.pathname.includes('/books/') ? 'books-group'
+    : location.pathname.includes('/reports/') ? 'reports-group'
+      : location.pathname.includes('/vouchers') ? 'vouchers-group' : undefined
+  useEffect(() => {
+    if (activeGroup) setOpenKeys((keys) => keys.includes(activeGroup) ? keys : [...keys, activeGroup])
+  }, [activeGroup])
+
+  const go = (suffix: string) => {
+    if (!ledgerId) return
+    navigate(`/ledgers/${ledgerId}/${suffix}`)
+    if (isMobile) setMenuCollapsed(true)
+  }
+
   const removeTab = (tabId: string, options?: { discardChanges?: boolean }) => {
     const target = tabs.find((tab) => tab.id === tabId)
     if (!target?.closable) return
@@ -216,70 +246,180 @@ export function AppShell() {
     else navigate('/login', { replace: true })
   }
 
+  const collapsedRail = menuCollapsed && !isMobile
+  const showQuickEntry = ledgerId && !['home', 'vouchers', 'voucher-new'].includes(currentTabId || '')
+  const currentStandard = standardLabel(ledgerProfile.data?.accountingStandardCode)
+
   return <WorkspaceTabsProvider value={{ closeTab: removeTab }}><AntApp>
     <a className="skip-link" href="#workspace-content">跳到主要内容</a>
     <Layout className="app-shell">
-      <Sider breakpoint="lg" collapsedWidth="0" collapsed={menuCollapsed} onCollapse={setMenuCollapsed}
+      <Sider
+        breakpoint="lg"
+        collapsedWidth={isMobile ? 0 : 64}
+        collapsed={menuCollapsed}
+        onBreakpoint={(broken) => {
+          setIsMobile(broken)
+          setMenuCollapsed(broken)
+        }}
+        onCollapse={setMenuCollapsed}
         trigger={null}
-        theme="dark" width={96} className="main-sider">
-        <div className="brand-mark"><BookOutlined /><span>AI 财务</span></div>
-        <Menu mode="vertical" theme="dark" selectedKeys={[selectedKey]} items={[
-          { key: 'overview', icon: <HomeOutlined />, label: '首页', onClick: () => go('overview') },
-          { key: 'vouchers-group', icon: <BookOutlined />, label: '凭证', children: [
-            { key: 'voucher-new', icon: <PlusSquareOutlined />, label: '录凭证', onClick: () => go('vouchers/new') },
-            { key: 'vouchers', icon: <FileSearchOutlined />, label: '查凭证', onClick: () => go('vouchers') },
-          ] },
-          { key: 'books-group', icon: <BankOutlined />, label: '账簿', children: [
-            { key: 'trial-balance', label: '科目余额表', onClick: () => go('books/trial-balance') },
-            { key: 'general-ledger', label: '总账', onClick: () => go('books/general-ledger') },
-            { key: 'sub-ledger', label: '明细账', onClick: () => go('books/sub-ledger') },
-            { key: 'dimension-ledger', label: '辅助核算账', onClick: () => go('books/dimension-ledger') },
-          ] },
-          { key: 'reports-group', icon: <FileTextOutlined />, label: '报表', children: [
-            { key: 'balance-sheet', label: '资产负债表', onClick: () => go('reports/balance-sheet') },
-            { key: 'income-statement', label: '利润表', onClick: () => go('reports/income-statement') },
-            ...(smeLedger ? [{ key: 'cash-flow', label: '现金流量表', onClick: () => go('reports/cash-flow') }] : []),
-          ] },
-          { key: 'fixed-assets', icon: <HddOutlined />, label: '固定资产', onClick: () => go('fixed-assets') },
-          { key: 'documents', icon: <FileSearchOutlined />, label: '附件', onClick: () => go('documents') },
-          { key: 'accounts', icon: <BankOutlined />, label: '科目', onClick: () => go('accounts') },
-          { key: 'settings', icon: <SettingOutlined />, label: '设置', onClick: () => go('settings/periods') },
-          { key: 'audit', icon: <FileSearchOutlined />, label: '审计', onClick: () => go('audit') },
-          ...(me.data?.displayName?.toLowerCase() === 'admin'
-            ? [{ key: 'admin', icon: <TeamOutlined />, label: '平台', onClick: () => navigate('/admin') }]
-            : []),
-        ]} />
+        theme="dark"
+        width={192}
+        id="main-navigation"
+        className="main-sider"
+      >
+        <div className={`brand-mark${collapsedRail ? ' brand-mark-collapsed' : ''}`}>
+          <span className="brand-icon"><BookOutlined /></span>
+          {!collapsedRail && <div className="brand-text">
+            <span className="brand-name">AI 财务</span>
+            <span className="brand-sub">智能会计系统</span>
+          </div>}
+        </div>
+        <div className="sider-menu-scroll">
+          <Menu
+            mode="inline"
+            theme="dark"
+            aria-label="主菜单"
+            selectedKeys={[selectedKey]}
+            openKeys={collapsedRail ? undefined : openKeys}
+            onOpenChange={(keys) => setOpenKeys(keys)}
+            items={ledgerId ? [
+              { key: 'overview', icon: <DashboardOutlined />, label: '首页概览', onClick: () => go('overview') },
+              { key: 'vouchers-group', icon: <EditOutlined />, label: '凭证管理', children: [
+                { key: 'voucher-new', icon: <FileAddOutlined />, label: '录凭证', onClick: () => go('vouchers/new') },
+                { key: 'vouchers', icon: <UnorderedListOutlined />, label: '查凭证', onClick: () => go('vouchers') },
+              ] },
+              { key: 'books-group', icon: <ReadOutlined />, label: '会计账簿', children: [
+                { key: 'trial-balance', label: '科目余额表', onClick: () => go('books/trial-balance') },
+                { key: 'general-ledger', label: '总账', onClick: () => go('books/general-ledger') },
+                { key: 'sub-ledger', label: '明细账', onClick: () => go('books/sub-ledger') },
+                { key: 'dimension-ledger', label: '辅助核算账', onClick: () => go('books/dimension-ledger') },
+              ] },
+              { key: 'reports-group', icon: <BarChartOutlined />, label: '财务报表', children: [
+                { key: 'balance-sheet', label: '资产负债表', onClick: () => go('reports/balance-sheet') },
+                { key: 'income-statement', label: '利润表', onClick: () => go('reports/income-statement') },
+                ...(smeLedger ? [{ key: 'cash-flow', label: '现金流量表', onClick: () => go('reports/cash-flow') }] : []),
+              ] },
+              { type: 'divider' as const, style: { borderColor: 'rgba(148, 163, 184, 0.14)', margin: '8px 16px' } },
+              { key: 'fixed-assets', icon: <DatabaseOutlined />, label: '固定资产', onClick: () => go('fixed-assets') },
+              { key: 'documents', icon: <PaperClipOutlined />, label: '附件与提取', onClick: () => go('documents') },
+              { key: 'accounts', icon: <ApartmentOutlined />, label: '会计科目', onClick: () => go('accounts') },
+              { key: 'settings', icon: <SettingOutlined />, label: '账套设置', onClick: () => go('settings/periods') },
+              { key: 'audit', icon: <SafetyCertificateOutlined />, label: '审计日志', onClick: () => go('audit') },
+              ...(me.data?.displayName?.toLowerCase() === 'admin'
+                ? [{ key: 'admin', icon: <TeamOutlined />, label: '平台管理', onClick: () => { navigate('/admin'); if (isMobile) setMenuCollapsed(true) } }]
+                : []),
+            ] : [
+              { key: 'ledgers', icon: <AppstoreOutlined />, label: '全部账套', onClick: () => navigate('/ledgers') },
+              ...(me.data?.displayName?.toLowerCase() === 'admin'
+                ? [{ key: 'admin', icon: <TeamOutlined />, label: '平台管理', onClick: () => navigate('/admin') }]
+                : []),
+            ]}
+          />
+        </div>
+        {ledgerId && <div className="sider-footer">
+          <Tooltip title={collapsedRail ? '全部账套' : undefined} placement="right">
+            <button
+              type="button"
+              className={`sider-ledgers-btn${collapsedRail ? ' sider-ledgers-btn-collapsed' : ''}`}
+              onClick={() => { navigate('/ledgers'); if (isMobile) setMenuCollapsed(true) }}
+            >
+              <AppstoreOutlined />
+              {!collapsedRail && <span>全部账套</span>}
+            </button>
+          </Tooltip>
+        </div>}
       </Sider>
-      <Button type="primary" className="mobile-menu-trigger"
-        style={{ left: menuCollapsed ? 0 : 96 }}
-        aria-label={menuCollapsed ? '展开主菜单' : '收起主菜单'}
-        icon={<MenuOutlined />} onClick={() => setMenuCollapsed((collapsed) => !collapsed)} />
-      <Layout>
+      <Layout className="workspace-layout">
         <Header className="app-header">
-          <Select aria-label="选择账套" placeholder="选择账套" className="ledger-select" loading={ledgers.isLoading}
-            value={ledgerId} options={(ledgers.data || []).map((ledger) => ({ label: ledger.name, value: ledger.id }))}
-            onChange={(id) => navigate(`/ledgers/${id}/overview`)} />
-          <Space>
-            {me.isLoading ? <Spin size="small" /> : <Avatar>{(me.data?.displayName || '用').slice(0, 1)}</Avatar>}
-            <Typography.Text className="current-user">{me.data?.displayName || '当前用户'}</Typography.Text>
-            <Button type="text" icon={<LogoutOutlined />} onClick={handleLogout}>退出</Button>
-          </Space>
+          <div className="app-header-context">
+            <Button
+              type="text"
+              className="sider-collapse-trigger"
+              aria-label={menuCollapsed ? '展开主菜单' : '收起主菜单'}
+              aria-expanded={!menuCollapsed}
+              aria-controls="main-navigation"
+              icon={menuCollapsed ? <MenuUnfoldOutlined /> : <MenuFoldOutlined />}
+              onClick={() => setMenuCollapsed((collapsed) => !collapsed)}
+            />
+            <Button
+              type="text"
+              className="mobile-menu-trigger"
+              aria-label={menuCollapsed ? '展开主菜单' : '收起主菜单'}
+              aria-expanded={!menuCollapsed}
+              aria-controls="main-navigation"
+              icon={<MenuOutlined />}
+              onClick={() => setMenuCollapsed((collapsed) => !collapsed)}
+            />
+            <div className="ledger-context-pill">
+              <span className="ledger-context-label">账套</span>
+              <Select
+                aria-label="选择账套"
+                placeholder="选择账套"
+                className="ledger-select"
+                loading={ledgers.isLoading}
+                value={ledgerId}
+                options={(ledgers.data || []).map((ledger) => ({ label: ledger.name, value: ledger.id }))}
+                onChange={(id) => navigate(`/ledgers/${id}/overview`)}
+              />
+              {currentStandard && <Tag className="ledger-standard-badge">
+                {currentStandard}{ledgerProfile.data?.baseCurrency ? ` · ${ledgerProfile.data.baseCurrency}` : ''}
+              </Tag>}
+            </div>
+          </div>
+          <div className="app-header-actions">
+            {showQuickEntry && <Button
+              type="primary"
+              className="header-quick-voucher"
+              icon={<PlusOutlined />}
+              onClick={() => go('vouchers/new')}
+            >录凭证</Button>}
+            {showQuickEntry && <span className="header-divider" aria-hidden="true" />}
+            <Dropdown trigger={['click']} menu={{ items: [
+              { key: 'logout', label: '退出', icon: <LogoutOutlined />, onClick: handleLogout },
+            ] }}>
+              <button type="button" className="app-header-user" aria-label="用户菜单">
+                {me.isLoading ? <Spin size="small" /> : <Avatar size={28}>{(me.data?.displayName || '用').slice(0, 1).toUpperCase()}</Avatar>}
+                <Typography.Text className="current-user">{me.data?.displayName || '当前用户'}</Typography.Text>
+                <DownOutlined />
+              </button>
+            </Dropdown>
+          </div>
         </Header>
         {ledgerId && <div className="workspace-tabs-bar">
-          <Tabs type="editable-card" hideAdd activeKey={currentTab?.id} onChange={(key) => {
-            const tab = tabs.find((item) => item.id === key)
-            if (tab) navigate(tab.location)
-          }} onEdit={(targetKey, action) => action === 'remove' && removeTab(String(targetKey))}
-            items={tabs.map((tab) => ({ key: tab.id, label: tab.title, closable: tab.closable }))} />
+          <Tabs
+            type="editable-card"
+            hideAdd
+            activeKey={currentTab?.id}
+            onChange={(key) => {
+              const tab = tabs.find((item) => item.id === key)
+              if (tab) navigate(tab.location)
+            }}
+            onEdit={(targetKey, action) => action === 'remove' && removeTab(String(targetKey))}
+            items={tabs.map((tab) => ({
+              key: tab.id,
+              label: tab.id.startsWith('voucher-') && tab.id !== 'voucher-new'
+                ? <VoucherTabTitle ledgerId={ledgerId} voucherId={tab.id.slice('voucher-'.length)} /> : tab.title,
+              closable: tab.closable,
+            }))}
+          />
           <Dropdown menu={{ items: [
             { key: 'others', label: '关闭其他标签', onClick: closeOthers },
             { key: 'all', label: '关闭全部标签', onClick: closeAll },
-          ] }}><Button aria-label="标签关闭选项" icon={<DownOutlined />} /></Dropdown>
+          ] }}>
+            <Button className="workspace-tabs-menu-btn" size="small" aria-label="标签关闭选项" icon={<DownOutlined />} />
+          </Dropdown>
         </div>}
         <Content id="workspace-content" className="app-content">
-          {!currentTab ? outlet : tabs.map((tab) => <div key={tab.id} hidden={tab.id !== currentTab.id}
-            aria-hidden={tab.id !== currentTab.id} className="workspace-panel">
-            {cache.current.get(tab.id)}
+          {!currentTab ? outlet : tabs.map((tab) => <div
+            key={tab.id}
+            hidden={tab.id !== currentTab.id}
+            aria-hidden={tab.id !== currentTab.id}
+            className="workspace-panel"
+          >
+            <Suspense fallback={<div className="route-loading" role="status"><Spin /></div>}>
+              {cache.current.get(tab.id)}
+            </Suspense>
           </div>)}
         </Content>
       </Layout>

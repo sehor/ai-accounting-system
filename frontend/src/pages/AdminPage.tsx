@@ -1,4 +1,5 @@
-import { Alert, App, Button, Card, Form, Modal, Popconfirm, Select, Space, Switch, Table, Tabs, Tag, Typography } from 'antd'
+import { FilterBar, PageHeader, standardName } from '../components/WorkspaceUi'
+import { Alert, App, Button, Card, Form, Input, Modal, Popconfirm, Select, Space, Switch, Table, Tabs, Tag } from 'antd'
 import { DeleteOutlined, ReloadOutlined } from '@ant-design/icons'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
@@ -100,33 +101,35 @@ export function AdminPage() {
     },
   })
 
-  const visibleUsers = (users.data || []).filter(user => showDeleted || !user.deleted)
-  const visibleLedgers = (ledgers.data || []).filter(ledger => showDeleted || !ledger.deleted)
+  const [userSearch, setUserSearch] = useState('')
+  const [ledgerSearch, setLedgerSearch] = useState('')
+  const visibleUsers = (users.data || []).filter(user => (showDeleted || !user.deleted) &&
+    `${user.displayName || ''} ${user.email || ''}`.toLowerCase().includes(userSearch.trim().toLowerCase()))
+  const visibleLedgers = (ledgers.data || []).filter(ledger => (showDeleted || !ledger.deleted) &&
+    ledger.name.toLowerCase().includes(ledgerSearch.trim().toLowerCase()))
   const assignableUsers = (users.data || []).filter(user =>
     !user.deleted && !user.protectedUser && user.userType === 'HUMAN')
 
   return <>
-    <div className="page-heading">
-      <div>
-        <Typography.Title level={1}>平台管理</Typography.Title>
-        <Typography.Text type="secondary">管理系统中的全部用户和账套</Typography.Text>
-      </div>
-      <Space><Typography.Text>显示已删除</Typography.Text><Switch checked={showDeleted} onChange={setShowDeleted} /></Space>
-    </div>
+    <PageHeader title="平台管理" actions={<Space>显示已删除<Switch aria-label="显示已删除" checked={showDeleted} onChange={setShowDeleted} /></Space>} />
     {(users.error || ledgers.error) && <Alert type="error" showIcon message="无法加载平台管理数据" description="请确认当前登录账户为 admin。" />}
-    <Card>
-      <Tabs items={[
+    <Card className="financial-grid-card admin-panel">
+      <Tabs animated={false} items={[
         {
           key: 'users',
           label: `用户（${users.data?.length || 0}）`,
-          children: <Table<AdminUser>
+          children: <>
+            <FilterBar>
+              <Input allowClear placeholder="搜索用户名或邮箱" value={userSearch} onChange={(event) => setUserSearch(event.target.value)} />
+            </FilterBar>
+            <Table<AdminUser> className="financial-table" size="small"
             rowKey="id"
             loading={users.isLoading}
             dataSource={visibleUsers}
             pagination={{ pageSize: 20 }}
             columns={[
               { title: '用户名', dataIndex: 'displayName', render: (value: string | null) => value || '-' },
-              { title: '类型', dataIndex: 'userType' },
+              { title: '类型', dataIndex: 'userType', render: (type: string) => type === 'HUMAN' ? '用户' : type === 'AGENT' ? '智能体' : type },
               { title: '来源', dataIndex: 'issuer' },
               { title: '邮箱', dataIndex: 'email', render: (value: string | null) => value || '-' },
               {
@@ -143,24 +146,28 @@ export function AdminPage() {
                   : <Popconfirm title={`确定删除用户“${user.displayName || user.id}”吗？`}
                       okText="确认" cancelText="取消"
                       onConfirm={() => deleteUser.mutate(user.id)} disabled={user.protectedUser}>
-                      <Button danger icon={<DeleteOutlined />} disabled={user.protectedUser}
+                      <Button type="text" size="small" danger icon={<DeleteOutlined />} disabled={user.protectedUser}
                         loading={deleteUser.isPending}>删除</Button>
                     </Popconfirm>,
               },
             ]}
-          />,
+          /></>,
         },
         {
           key: 'ledgers',
           label: `账套（${ledgers.data?.length || 0}）`,
-          children: <Table<AdminLedger>
+          children: <>
+            <FilterBar>
+              <Input allowClear placeholder="搜索账套名称" value={ledgerSearch} onChange={(event) => setLedgerSearch(event.target.value)} />
+            </FilterBar>
+            <Table<AdminLedger> className="financial-table" size="small"
             rowKey="id"
             loading={ledgers.isLoading}
             dataSource={visibleLedgers}
             pagination={{ pageSize: 20 }}
             columns={[
               { title: '账套名称', dataIndex: 'name' },
-              { title: '会计准则', render: (_: unknown, ledger: AdminLedger) => `${ledger.accountingStandardCode} / ${ledger.accountingStandardVersion}` },
+              { title: '会计准则', render: (_: unknown, ledger: AdminLedger) => standardName(ledger.accountingStandardCode, ledger.accountingStandardVersion) },
               { title: '启用日期', dataIndex: 'startDate' },
               {
                 title: '状态',
@@ -178,12 +185,12 @@ export function AdminPage() {
                       <Popconfirm title={`确定删除账套“${ledger.name}”吗？`}
                         okText="确认" cancelText="取消"
                         onConfirm={() => deleteLedger.mutate(ledger.id)}>
-                        <Button danger icon={<DeleteOutlined />} loading={deleteLedger.isPending}>删除</Button>
+                        <Button type="text" size="small" danger icon={<DeleteOutlined />} loading={deleteLedger.isPending}>删除</Button>
                       </Popconfirm>
                     </Space>,
               },
             ]}
-          />,
+          /></>,
         },
       ]} />
     </Card>

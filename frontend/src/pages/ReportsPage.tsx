@@ -57,8 +57,8 @@ function StatutoryTable({ statement, group }: {
       {group.lines.map((row) => <tr key={row.key} className={statutoryRowClass(row)}>
         <td className="statutory-name" style={{ paddingLeft: `${10 + row.indent * 24}px` }}>{row.name}</td>
         <td className="statutory-line-no">{row.lineNo || ''}</td>
-        <td className="statutory-amount">{formatReportAmount(row.primaryAmount)}</td>
-        <td className="statutory-amount">{formatReportAmount(row.comparativeAmount)}</td>
+        <td className="statutory-amount" data-negative={Number(row.primaryAmount) < 0}>{formatReportAmount(row.primaryAmount, row.rowType === 'SECTION' && !row.lineNo)}</td>
+        <td className="statutory-amount" data-negative={Number(row.comparativeAmount) < 0}>{formatReportAmount(row.comparativeAmount, row.rowType === 'SECTION' && !row.lineNo)}</td>
       </tr>)}
     </tbody>
   </table>
@@ -67,7 +67,8 @@ function StatutoryTable({ statement, group }: {
 function StatutoryStatementView({ statement }: { statement: StatutoryStatement }) {
   const balance = statement.reportType === 'balance-sheet'
   const failedChecks = statement.checks.filter((check) => !check.passed)
-  const tables = <>{statement.groups.map((group) => <Card key={group.key} className="financial-grid-card statutory-card" title={group.title}>
+  const tables = <>{statement.groups.map((group) => <Card key={group.key} className="financial-grid-card statutory-card"
+    title={group.title === reportNames[statement.reportType] && statement.groups.length === 1 ? undefined : group.title}>
     <div className="statutory-table-scroll"><StatutoryTable statement={statement} group={group} /></div>
   </Card>)}</>
   if (balance) return <>

@@ -1,10 +1,10 @@
 import { Alert, App as AntApp, Button, Card, DatePicker, Empty, Form, Input, Modal, Select, Space, Spin, Table, Typography } from 'antd'
 import type { FormInstance } from 'antd'
-import { DeleteOutlined, PlusOutlined } from '@ant-design/icons'
+import { ArrowLeftOutlined, CheckCircleFilled, DeleteOutlined, ExclamationCircleFilled, PlusOutlined } from '@ant-design/icons'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import dayjs, { type Dayjs } from 'dayjs'
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { Link, useNavigate, useParams } from 'react-router-dom'
+import { useNavigate, useParams } from 'react-router-dom'
 import { apiData, apiHeaders, createIdempotencyKey, openApiClient, ApiError } from '../api/client'
 import type { components } from '../api/generated'
 import { useAuth } from '../auth/AuthProvider'
@@ -151,17 +151,39 @@ export function buildVoucherRequestBody(value: VoucherForm, existingVoucher: boo
   return { ...common, expectedVersion, periodId: value.periodId, voucherNumber: value.voucherNumber }
 }
 
+function groupAmount(value: string) {
+  if (!/^-?\d+(\.\d+)?$/.test(value)) return value
+  const [whole, fraction = ''] = value.split('.')
+  // Keep meaningful sub-cent digits. Formatting must never modify the form value.
+  const decimals = fraction.replace(/0+$/, '').padEnd(2, '0')
+  return `${whole.replace(/\B(?=(\d{3})+(?!\d))/g, ',')}.${decimals}`
+}
+
+function advanceEntry(event: React.KeyboardEvent<HTMLTableRowElement>) {
+  const target = event.target
+  if (event.key !== 'Enter' || event.nativeEvent.isComposing || event.defaultPrevented
+    || !(target instanceof HTMLInputElement) || target.getAttribute('role') === 'combobox') return
+  event.preventDefault()
+  const fields = Array.from(event.currentTarget.closest('tbody')?.querySelectorAll<HTMLInputElement>(
+    'input:not(:disabled)',
+  ) ?? []).filter((field) => field.getClientRects().length > 0)
+  const index = fields.indexOf(target)
+  if (index >= 0) fields[index + 1]?.focus()
+}
+
 function VoucherAmountCell({ form, fieldName, side, onChange }: {
   form: FormInstance<VoucherForm>
   fieldName: number
   side: 'DEBIT' | 'CREDIT'
   onChange: () => void
 }) {
+  const [editing, setEditing] = useState(false)
   const activeSide = Form.useWatch(['lines', fieldName, 'side'], form)
   const amount = Form.useWatch(['lines', fieldName, 'originalAmount'], form)
   const sideLabel = side === 'DEBIT' ? '借方' : '贷方'
   const visibleAmount = activeSide === side && amount && Number(amount) !== 0 ? amount : ''
-  return <Input className="voucher-amount-input" inputMode="decimal" value={visibleAmount}
+  return <Input className="voucher-amount-input" inputMode="decimal" value={editing ? visibleAmount : groupAmount(visibleAmount)}
+    data-negative={Number(visibleAmount) < 0} onFocus={() => setEditing(true)} onBlur={() => setEditing(false)}
     aria-label={`第 ${fieldName + 1} 条分录${sideLabel}金额`}
     onChange={(event) => {
       const lines = [...(form.getFieldValue('lines') || [])]
@@ -181,9 +203,9 @@ function VoucherDimensionFields({ form, fieldName, accountsById, dimensionTypesB
   const accountId = Form.useWatch(['lines', fieldName, 'accountId'], form)
   const requirements = accountsById.get(accountId ?? '')?.dimensionRequirements || []
 
-  if (requirements.length === 0) return <Typography.Text type="secondary">—</Typography.Text>
+  if (requirements.length === 0) return null
 
-  return <Space direction="vertical" size={4} style={{ width: '100%' }}>
+  return <Space className="voucher-dimensions" direction="vertical" size={4}>
     {requirements.map((requirement) => {
       const dimensionType = dimensionTypesById.get(requirement.dimensionTypeId)
       const name = dimensionType?.name || requirement.name
@@ -233,7 +255,7 @@ function VoucherCashFlowItemCell({ form, fieldName, accountsById, lines, reporta
       form.setFieldValue(['lines', fieldName, 'cashFlowItemId'], defaultItemId)
     }
   }, [account, fieldName, form, isCash, reportableItems])
-  if (!isCash) return <Typography.Text type="secondary">—</Typography.Text>
+  if (!isCash) return null
   const hasNonCashLine = lines.some((line, index) =>
     index !== fieldName && Boolean(line.accountId) && !isCashAccount(line.accountId))
   const required = policyReady && hasNonCashLine
@@ -267,6 +289,72 @@ type PendingCreateAttempt = {
   idempotencyKey: string
   body: VoucherCreateRequest
   serializedBody: string
+}
+
+const VOUCHER_STATUS_META: Record<string, { label: string; className: string }> = {
+  DRAFT: { label: '草稿', className: 'is-draft' },
+  VALIDATED: { label: '已校验', className: 'is-validated' },
+  SUBMITTED: { label: '待审核', className: 'is-submitted' },
+  APPROVED: { label: '已审核', className: 'is-approved' },
+  POSTED: { label: '已记账', className: 'is-posted' },
+  REJECTED: { label: '已退回', className: 'is-draft' },
+}
+
+function formatRmbUppercase(value: number): string {
+  if (!Number.isFinite(value) || value === 0) return ''
+  const negative = value < 0
+  const cents = Math.round(Math.abs(value) * 100)
+  if (cents > 99999999999999) return ''
+  const digits = '零壹贰叁肆伍陆柒捌玖'
+  const units = ['', '拾', '佰', '仟']
+  const bigUnits = ['', '万', '亿', '兆']
+  const integerPart = Math.floor(cents / 100)
+  const jiao = Math.floor((cents % 100) / 10)
+  const fen = cents % 10
+
+  let intStr = ''
+  if (integerPart > 0) {
+    let n = integerPart
+    let unitIdx = 0
+    let needZero = false
+    while (n > 0) {
+      const section = n % 10000
+      if (section > 0) {
+        let secStr = ''
+        let zeroFlag = false
+        for (let i = 0; i < 4; i += 1) {
+          const d = Math.floor(section / Math.pow(10, i)) % 10
+          if (d === 0) {
+            if (secStr && !zeroFlag) {
+              secStr = digits[0] + secStr
+              zeroFlag = true
+            }
+          } else {
+            secStr = digits[d] + units[i] + secStr
+            zeroFlag = false
+          }
+        }
+        intStr = secStr + bigUnits[unitIdx] + (needZero ? digits[0] : '') + intStr
+        needZero = section < 1000
+      } else if (intStr) {
+        needZero = true
+      }
+      n = Math.floor(n / 10000)
+      unitIdx += 1
+    }
+    intStr += '元'
+  }
+
+  let decStr = ''
+  if (jiao === 0 && fen === 0) {
+    decStr = '整'
+  } else {
+    if (jiao > 0) decStr += `${digits[jiao]}角`
+    else if (integerPart > 0) decStr += '零'
+    if (fen > 0) decStr += `${digits[fen]}分`
+  }
+
+  return `${negative ? '负' : ''}${intStr}${decStr}`
 }
 
 function isDefiniteCreateValidationRejection(error: unknown): boolean {
@@ -458,8 +546,27 @@ export function VoucherEditorPage() {
   if (voucher.isError) return <Alert type="error" message="凭证读取失败" />
   if (voucherId !== 'new' && (voucher.isLoading || periods.isLoading)) return <Space role="status"><Spin /><Typography.Text>正在读取凭证会计期间</Typography.Text></Space>
   if (persistedVoucher && (periods.isError || !voucherPeriod)) return <Alert type="error" message="凭证所属会计期间读取失败，当前凭证不可编辑" />
-  return <Space direction="vertical" size={16} style={{ width: '100%' }}>
-    <div className="voucher-page-toolbar"><Typography.Text type="secondary">{persistedVoucher?.status || '新凭证'}</Typography.Text><Button onClick={() => navigate(`/ledgers/${ledgerId}/vouchers`)}>返回列表</Button></div>
+  const statusInfo = persistedVoucher?.status ? VOUCHER_STATUS_META[persistedVoucher.status] : undefined
+  const balanceDiff = totals.debit.minus(totals.credit)
+  const hasAnyAmount = hasDebitAmount || hasCreditAmount
+  const isBalanced = hasAnyAmount && balanceDiff.isZero()
+  const rmbUppercase = isBalanced ? formatRmbUppercase(totals.debit.toNumber()) : ''
+
+  return <Space direction="vertical" size={14} className="voucher-editor-shell">
+    <div className="voucher-page-toolbar">
+      <div className="voucher-toolbar-left">
+        <Button type="text" size="small" icon={<ArrowLeftOutlined />} onClick={() => navigate(`/ledgers/${ledgerId}/vouchers`)}>返回列表</Button>
+        {persistedVoucher ? (
+          <span className={`voucher-status-pill ${statusInfo?.className || ''}`}>
+            <span>{statusInfo?.label || persistedVoucher.status}</span>
+          </span>
+        ) : (
+          <span className="voucher-status-pill is-new">新凭证</span>
+        )}
+        {dirty && editable && <span className="voucher-dirty-badge"><span className="voucher-dirty-dot" />未保存修改</span>}
+      </div>
+
+    </div>
     {cashFlowCheckEnabled && cashFlowPolicyLoadFailed && <Alert
       type="warning"
       showIcon
@@ -485,20 +592,28 @@ export function VoucherEditorPage() {
         <div className="voucher-document-title">
           <Typography.Title level={1}>记账凭证</Typography.Title>
           {persistedVoucher
-            ? <Typography.Text>会计期间 {voucherPeriod?.periodCode || '—'}（保存后不可修改）</Typography.Text>
-            : <Typography.Text type="secondary">会计期间由凭证日期自动确定</Typography.Text>}
+            ? <Typography.Text className="voucher-period-caption">会计期间 {voucherPeriod?.periodCode || '—'}（保存后不可修改）</Typography.Text>
+            : <Typography.Text className="voucher-period-caption" type="secondary">会计期间由凭证日期自动确定</Typography.Text>}
         </div>
         <div className="voucher-header-fields voucher-header-fields-right">
           <Form.Item name="voucherDate" label="日期" rules={[{ required: true }]}><DatePicker aria-label="凭证日期" disabledDate={(date) => persistedVoucher ? !dateBelongsToPeriod(voucherPeriod, date) : !openPeriodForDate(periods.data || [], date)} /></Form.Item>
         </div>
       </div>
       <Form.List name="lines">{(fields, { add, remove }) => <>
-        <Table className="voucher-entry-table" bordered size="middle" pagination={false} scroll={{ x: 1400 }} rowKey="key" dataSource={fields}
+        <Table className="voucher-entry-table" bordered size="middle" pagination={false} tableLayout="fixed" scroll={{ x: 704, y: 'max(170px, calc(100vh - 404px))' }}
+          onRow={() => ({ onKeyDown: advanceEntry })} rowKey="key" dataSource={fields}
           locale={{ emptyText: <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="暂无分录" /> }}
           columns={[
-            { title: '操作', width: 118, align: 'center', render: (_, field) => <Space size={0} className="voucher-line-actions"><Button type="link" icon={<PlusOutlined />} onClick={() => add({ side: 'DEBIT', currency: 'CNY', originalAmount: '', exchangeRate: '1' }, field.name)}>插入</Button><Button type="text" danger icon={<DeleteOutlined />} aria-label={`删除第 ${field.name + 1} 条分录`} onClick={() => remove(field.name)} /></Space> },
-            { title: '摘要', width: 240, render: (_, field) => <><Form.Item name={[field.name, 'side']} hidden><Input /></Form.Item><Form.Item name={[field.name, 'currency']} hidden><Input /></Form.Item><Form.Item name={[field.name, 'exchangeRate']} hidden><Input /></Form.Item><Form.Item name={[field.name, 'originalAmount']} hidden><Input /></Form.Item><Form.Item name={[field.name, 'summary']}><Input aria-label={`第 ${field.name + 1} 条分录摘要`} /></Form.Item></> },
-            { title: '会计科目', width: 330, render: (_, field) => <Form.Item name={[field.name, 'accountId']}><Select showSearch optionFilterProp="label" aria-label={`第 ${field.name + 1} 条分录会计科目`} onChange={(accountId) => {
+            { title: '行号', width: 64, align: 'center', render: (_, field) => <div className="voucher-row-index">
+              <span>{field.name + 1}</span>
+              <div className="voucher-line-actions">
+                <Button size="small" type="text" icon={<PlusOutlined />} title="插入" aria-label={`在第 ${field.name + 1} 条分录前插入`}
+                  onClick={() => add({ side: 'DEBIT', currency: 'CNY', originalAmount: '', exchangeRate: '1' }, field.name)} />
+                <Button size="small" type="text" danger icon={<DeleteOutlined />} title="删除" aria-label={`删除第 ${field.name + 1} 条分录`} onClick={() => remove(field.name)} />
+              </div>
+            </div> },
+            { title: '摘要', render: (_, field) => <><Form.Item name={[field.name, 'side']} hidden><Input /></Form.Item><Form.Item name={[field.name, 'currency']} hidden><Input /></Form.Item><Form.Item name={[field.name, 'exchangeRate']} hidden><Input /></Form.Item><Form.Item name={[field.name, 'originalAmount']} hidden><Input /></Form.Item><Form.Item name={[field.name, 'summary']}><Input placeholder="输入业务摘要" aria-label={`第 ${field.name + 1} 条分录摘要`} /></Form.Item></> },
+            { title: '会计科目', width: '32%', render: (_, field) => <><Form.Item name={[field.name, 'accountId']}><Select showSearch optionFilterProp="label" placeholder="选择末级科目" aria-label={`第 ${field.name + 1} 条分录会计科目`} onChange={(accountId) => {
               const allowedDimensionTypeIds = new Set(accountsById.get(accountId)?.dimensionRequirements.map((requirement) => requirement.dimensionTypeId) || [])
               const currentDimensionValues = form.getFieldValue(['lines', field.name, 'dimensionValues']) || {}
               form.setFieldValue(['lines', field.name, 'dimensionValues'], Object.fromEntries(
@@ -507,21 +622,50 @@ export function VoucherEditorPage() {
               // Reset the cash-flow item on account change; the item cell auto-fills the
               // new account's default once the reportable item catalogue is available.
               if (cashFlowCheckEnabled) form.setFieldValue(['lines', field.name, 'cashFlowItemId'], undefined)
-            }} options={(accounts.data || []).filter((account) => account.status === 'ACTIVE' && account.isLeaf).map((account) => ({ value: account.id, label: `${account.code} ${account.fullName || account.name}` }))} /></Form.Item> },
-            { title: '辅助核算', width: 280, render: (_, field) => <VoucherDimensionFields form={form} fieldName={field.name} accountsById={accountsById} dimensionTypesById={dimensionTypesById} dimensionValuesByType={dimensionValuesByType} /> },
-            ...(cashFlowCheckEnabled ? [{ title: '现金流项目', width: 210, render: (_: unknown, field: { name: number }) => <VoucherCashFlowItemCell form={form} fieldName={field.name} accountsById={accountsById} lines={lines} reportableItems={reportableCashFlowItems} allItems={cashFlowItems.data || []} isCashAccount={isCashAccount} policyReady={cashFlowPolicyReady} /> }] : []),
-            { title: '借方金额', width: 150, align: 'right', className: 'voucher-amount-column voucher-debit-column', render: (_, field) => <VoucherAmountCell form={form} fieldName={field.name} side="DEBIT" onChange={() => setDirty(true)} /> },
-            { title: '贷方金额', width: 150, align: 'right', className: 'voucher-amount-column voucher-credit-column', render: (_, field) => <VoucherAmountCell form={form} fieldName={field.name} side="CREDIT" onChange={() => setDirty(true)} /> },
+            }} options={(accounts.data || []).filter((account) => account.status === 'ACTIVE' && account.isLeaf).map((account) => ({ value: account.id, label: `${account.code} ${account.fullName || account.name}` }))} /></Form.Item>
+              <VoucherDimensionFields form={form} fieldName={field.name} accountsById={accountsById} dimensionTypesById={dimensionTypesById} dimensionValuesByType={dimensionValuesByType} />
+              {cashFlowCheckEnabled && <VoucherCashFlowItemCell form={form} fieldName={field.name} accountsById={accountsById} lines={lines} reportableItems={reportableCashFlowItems} allItems={cashFlowItems.data || []} isCashAccount={isCashAccount} policyReady={cashFlowPolicyReady} />}
+            </> },
+            { title: '借方金额', width: 154, align: 'right', className: 'voucher-amount-column voucher-debit-column', render: (_, field) => <VoucherAmountCell form={form} fieldName={field.name} side="DEBIT" onChange={() => setDirty(true)} /> },
+            { title: '贷方金额', width: 154, align: 'right', className: 'voucher-amount-column voucher-credit-column', render: (_, field) => <VoucherAmountCell form={form} fieldName={field.name} side="CREDIT" onChange={() => setDirty(true)} /> },
           ]}
           summary={() => <Table.Summary fixed><Table.Summary.Row className="voucher-total-row">
-            <Table.Summary.Cell index={0} colSpan={cashFlowCheckEnabled ? 5 : 4}><span>合计（本位币）</span></Table.Summary.Cell>
-            <Table.Summary.Cell index={cashFlowCheckEnabled ? 5 : 4} className="voucher-total-amount">{hasDebitAmount ? totals.debit.toFixed(2) : ''}</Table.Summary.Cell>
-            <Table.Summary.Cell index={cashFlowCheckEnabled ? 6 : 5} className="voucher-total-amount">{hasCreditAmount ? totals.credit.toFixed(2) : ''}</Table.Summary.Cell>
+            <Table.Summary.Cell index={0} colSpan={3}>
+              <div className="voucher-total-label-cell">
+                <span className="voucher-total-chinese">{rmbUppercase ? `人民币大写：${rmbUppercase}` : ''}</span>
+                <span>合计（本位币）</span>
+              </div>
+            </Table.Summary.Cell>
+            <Table.Summary.Cell index={3} className={`voucher-total-amount${hasAnyAmount && !isBalanced ? ' is-mismatch' : ''}`}>{groupAmount(totals.debit.toFixed(2))}</Table.Summary.Cell>
+            <Table.Summary.Cell index={4} className={`voucher-total-amount${hasAnyAmount && !isBalanced ? ' is-mismatch' : ''}`}>{groupAmount(totals.credit.toFixed(2))}</Table.Summary.Cell>
           </Table.Summary.Row></Table.Summary>}
         />
-        <Button className="voucher-add-line" icon={<PlusOutlined />} onClick={() => add({ side: 'DEBIT', currency: 'CNY', originalAmount: '', exchangeRate: '1' })}>新增分录</Button>
+        <div className="voucher-editor-footer">
+          <div className="voucher-editor-footer-left">
+            {editable && <Button className="voucher-add-line" icon={<PlusOutlined />} onClick={() => add({ side: 'DEBIT', currency: 'CNY', originalAmount: '', exchangeRate: '1' })}>新增分录</Button>}
+            {editable && <span className="entry-hint">Enter 下一项 · Tab 切换字段</span>}
+          </div>
+          <div className="voucher-editor-footer-right">
+            {hasAnyAmount && (isBalanced ? (
+              <span className="voucher-balance-pill is-balanced">
+                <CheckCircleFilled /> 借贷平衡
+              </span>
+            ) : (
+              <span className="voucher-balance-pill is-unbalanced">
+                <ExclamationCircleFilled /> 借贷差额 {balanceDiff.abs().toFixed(2)}
+              </span>
+            ))}
+            {voucherId && voucherId !== 'new' && editable && <Button danger loading={pendingAction === 'delete'} disabled={Boolean(pendingAction)} onClick={() => modal.confirm({ title: '删除凭证？', content: '删除后会同步冲减余额投影。', okText: '删除', okButtonProps: { danger: true }, cancelText: '取消', onOk: removeVoucher })}>删除凭证</Button>}
+            {voucherId && voucherId !== 'new' && editable && <>
+              {status === 'DRAFT' && <Button loading={pendingAction === 'validate'} disabled={Boolean(pendingAction)} onClick={() => void action('validate')}>校验</Button>}
+              {status === 'VALIDATED' && (voucher.data?.approvalRequired ? <Button loading={pendingAction === 'submit'} disabled={Boolean(pendingAction)} onClick={() => void action('submit')}>提交</Button> : <Button type="primary" loading={pendingAction === 'post'} disabled={Boolean(pendingAction)} onClick={() => void action('post')}>记账</Button>)}
+              {status === 'SUBMITTED' && <><Button disabled={Boolean(pendingAction)} onClick={() => setCommentAction('approve')}>审批</Button><Button disabled={Boolean(pendingAction)} onClick={() => setCommentAction('reject')}>退回</Button></>}
+              {status === 'APPROVED' && <Button type="primary" loading={pendingAction === 'post'} disabled={Boolean(pendingAction)} onClick={() => void action('post')}>记账</Button>}
+            </>}
+            {editable && <Button type="primary" htmlType="submit" loading={save.isPending} disabled={Boolean(pendingAction)}>{persistedVoucher ? '保存修改' : '保存并记账'}</Button>}
+          </div>
+        </div>
       </> }</Form.List>
-      <Space>{editable && <Button type="primary" htmlType="submit" loading={save.isPending} disabled={Boolean(pendingAction)}>{persistedVoucher ? '保存修改' : '保存并记账'}</Button>}{voucherId && voucherId !== 'new' && editable && <>{status === 'DRAFT' && <Button loading={pendingAction === 'validate'} disabled={Boolean(pendingAction)} onClick={() => void action('validate')}>校验</Button>}{status === 'VALIDATED' && (voucher.data?.approvalRequired ? <Button loading={pendingAction === 'submit'} disabled={Boolean(pendingAction)} onClick={() => void action('submit')}>提交</Button> : <Button type="primary" loading={pendingAction === 'post'} disabled={Boolean(pendingAction)} onClick={() => void action('post')}>记账</Button>)}{status === 'SUBMITTED' && <><Button disabled={Boolean(pendingAction)} onClick={() => setCommentAction('approve')}>审批</Button><Button disabled={Boolean(pendingAction)} onClick={() => setCommentAction('reject')}>退回</Button></>}{status === 'APPROVED' && <Button type="primary" loading={pendingAction === 'post'} disabled={Boolean(pendingAction)} onClick={() => void action('post')}>记账</Button>}<Button danger loading={pendingAction === 'delete'} disabled={Boolean(pendingAction)} onClick={() => modal.confirm({ title: '删除凭证？', content: '删除后会同步冲减余额投影。', okText: '删除', okButtonProps: { danger: true }, cancelText: '取消', onOk: removeVoucher })}>删除凭证</Button></>}</Space>
     </Form></div></Card>
     <Modal open={Boolean(commentAction)} title="填写原因" okText="确认" cancelText="取消" confirmLoading={Boolean(pendingAction)} onCancel={() => setCommentAction(null)} onOk={async () => { const value = (document.querySelector('#voucher-action-comment') as HTMLInputElement)?.value; if (value && await action(commentAction || 'approve', { comment: value })) setCommentAction(null) }}><Input id="voucher-action-comment" placeholder="原因不能为空" /></Modal>
   </Space>
