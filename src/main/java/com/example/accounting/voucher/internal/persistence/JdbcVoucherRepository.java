@@ -105,16 +105,33 @@ public class JdbcVoucherRepository implements VoucherRepository {
     @Override
     public Optional<AccountControls> accountControls(UUID ledgerId, UUID accountId) {
         return Optional.ofNullable(jdbcTemplate.query("""
-                select cash_flow_required, default_cash_flow_item_id, quantity_enabled, unit_name
+                select cash_flow_required, default_cash_flow_item_id, quantity_enabled, unit_name, category
                 from ledger_account where ledger_id = ? and id = ?
-                """, rs -> rs.next() ? new AccountControls(
-                rs.getBoolean("cash_flow_required"),
-                rs.getObject("default_cash_flow_item_id", UUID.class),
-                rs.getBoolean("quantity_enabled"),
-                rs.getString("unit_name"), jdbcTemplate.queryForList("""
-                        select dimension_type_id from ledger_account_dimension
-                        where ledger_id = ? and account_id = ?
-                        """, UUID.class, ledgerId, accountId)) : null, ledgerId, accountId));
+                """, rs -> {
+            if (!rs.next()) {
+                return null;
+            }
+            AccountControlAccumulator accumulator = new AccountControlAccumulator(
+                    rs.getBoolean("cash_flow_required"),
+                    rs.getObject("default_cash_flow_item_id", UUID.class),
+                    rs.getBoolean("quantity_enabled"),
+                    rs.getString("unit_name"),
+                    rs.getString("category"));
+            jdbcTemplate.query("""
+                    select dimension_type_id, required from ledger_account_dimension
+                    where ledger_id = ? and account_id = ?
+                    """, (org.springframework.jdbc.core.ResultSetExtractor<Void>) dimRs -> {
+                while (dimRs.next()) {
+                    UUID typeId = dimRs.getObject("dimension_type_id", UUID.class);
+                    accumulator.dimensionTypeIds.add(typeId);
+                    if (dimRs.getBoolean("required")) {
+                        accumulator.requiredDimensionTypeIds.add(typeId);
+                    }
+                }
+                return null;
+            }, ledgerId, accountId);
+            return accumulator.freeze();
+        }, ledgerId, accountId));
     }
 
     @Override
@@ -129,7 +146,8 @@ public class JdbcVoucherRepository implements VoucherRepository {
         Map<UUID, AccountControlAccumulator> accumulators = new HashMap<>();
         jdbcTemplate.query("""
                 select account.id, account.cash_flow_required, account.default_cash_flow_item_id,
-                    account.quantity_enabled, account.unit_name, required.dimension_type_id
+                    account.quantity_enabled, account.unit_name, account.category,
+                    required.dimension_type_id, required.required
                 from ledger_account account
                 left join ledger_account_dimension required
                   on required.ledger_id = account.ledger_id and required.account_id = account.id
@@ -141,12 +159,16 @@ public class JdbcVoucherRepository implements VoucherRepository {
                         UUID defaultCashFlowItemId = rs.getObject("default_cash_flow_item_id", UUID.class);
                         boolean quantityEnabled = rs.getBoolean("quantity_enabled");
                         String unitName = rs.getString("unit_name");
+                        String category = rs.getString("category");
                         AccountControlAccumulator accumulator = accumulators.computeIfAbsent(accountId, ignored ->
                                 new AccountControlAccumulator(cashFlowRequired, defaultCashFlowItemId,
-                                        quantityEnabled, unitName));
+                                        quantityEnabled, unitName, category));
                         UUID typeId = rs.getObject("dimension_type_id", UUID.class);
                         if (typeId != null) {
                             accumulator.dimensionTypeIds.add(typeId);
+                            if (rs.getBoolean("required")) {
+                                accumulator.requiredDimensionTypeIds.add(typeId);
+                            }
                         }
                     }
                     return null;
@@ -213,19 +235,22 @@ public class JdbcVoucherRepository implements VoucherRepository {
         private final UUID defaultCashFlowItemId;
         private final boolean quantityEnabled;
         private final String unitName;
+        private final String category;
         private final Set<UUID> dimensionTypeIds = new java.util.HashSet<>();
+        private final Set<UUID> requiredDimensionTypeIds = new java.util.HashSet<>();
 
         private AccountControlAccumulator(boolean cashFlowRequired, UUID defaultCashFlowItemId,
-                                          boolean quantityEnabled, String unitName) {
+                                          boolean quantityEnabled, String unitName, String category) {
             this.cashFlowRequired = cashFlowRequired;
             this.defaultCashFlowItemId = defaultCashFlowItemId;
             this.quantityEnabled = quantityEnabled;
             this.unitName = unitName;
+            this.category = category;
         }
 
         private AccountControls freeze() {
             return new AccountControls(cashFlowRequired, defaultCashFlowItemId, quantityEnabled,
-                    unitName, List.copyOf(dimensionTypeIds));
+                    unitName, category, List.copyOf(dimensionTypeIds), Set.copyOf(requiredDimensionTypeIds));
         }
     }
 
@@ -556,6 +581,37 @@ public class JdbcVoucherRepository implements VoucherRepository {
     }
 
     @Override
+    public Optional<UUID> resolveProfitAccountId(UUID ledgerId) {
+        UUID profitAccountId = jdbcTemplate.queryForObject("""
+                select coalesce(
+                    (select setting.profit_account_id
+                     from period_closing_setting setting
+                     join ledger_account account
+                       on account.ledger_id = setting.ledger_id
+                      and account.id = setting.profit_account_id
+                     where setting.ledger_id = ? and account.status = 'ACTIVE'
+                       and account.category = 'EQUITY'
+                       and not exists (select 1 from ledger_account child
+                                       where child.ledger_id = account.ledger_id
+                                         and child.parent_id = account.id)),
+                    (select account.id from ledger_account account
+                     where account.ledger_id = ? and account.code = '3103'
+                       and account.status = 'ACTIVE' and account.category = 'EQUITY'
+                       and not exists (select 1 from ledger_account child
+                                       where child.ledger_id = account.ledger_id
+                                         and child.parent_id = account.id) limit 1),
+                    (select account.id from ledger_account account
+                     where account.ledger_id = ? and account.code = '4103'
+                       and account.status = 'ACTIVE' and account.category = 'EQUITY'
+                       and not exists (select 1 from ledger_account child
+                                       where child.ledger_id = account.ledger_id
+                                         and child.parent_id = account.id) limit 1)
+                )
+                """, UUID.class, ledgerId, ledgerId, ledgerId);
+        return Optional.ofNullable(profitAccountId);
+    }
+
+    @Override
     public List<VoucherResponses.Voucher> list(UUID ledgerId, int limit, int offset) {
         return list(ledgerId, new VoucherRequests.Search(null, null, null, null), limit, offset);
     }
@@ -724,11 +780,49 @@ public class JdbcVoucherRepository implements VoucherRepository {
     }
 
     @Override
+    public boolean postFromDraft(UUID ledgerId, UUID voucherId, UUID actorId,
+                                 int revisionIncrement, long versionIncrement) {
+        return jdbcTemplate.update("""
+                update voucher set status = 'POSTED', posted_at = now(), posted_by = ?,
+                    current_revision = current_revision + ?, version = version + ?,
+                    updated_at = now(), updated_by = ?
+                where ledger_id = ? and id = ? and status = 'DRAFT'
+                """, actorId, revisionIncrement, versionIncrement, actorId, ledgerId, voucherId) == 1;
+    }
+
+    @Override
     public void recordApproval(UUID ledgerId, UUID voucherId, String action, String comment, UUID actorId) {
         jdbcTemplate.update("""
                 insert into voucher_approval (id, ledger_id, voucher_id, action, comment, actor_id)
                 values (?, ?, ?, ?, ?, ?)
                 """, UUID.randomUUID(), ledgerId, voucherId, action, comment, actorId);
+    }
+
+    @Override
+    public void recordApprovalsBatch(List<ApprovalInsert> approvals) {
+        if (approvals.isEmpty()) {
+            return;
+        }
+        jdbcTemplate.batchUpdate("""
+                insert into voucher_approval (id, ledger_id, voucher_id, action, comment, actor_id)
+                values (?, ?, ?, ?, ?, ?)
+                """, new BatchPreparedStatementSetter() {
+            @Override
+            public void setValues(java.sql.PreparedStatement ps, int index) throws java.sql.SQLException {
+                ApprovalInsert approval = approvals.get(index);
+                ps.setObject(1, UUID.randomUUID());
+                ps.setObject(2, approval.ledgerId());
+                ps.setObject(3, approval.voucherId());
+                ps.setString(4, approval.action());
+                ps.setString(5, approval.comment());
+                ps.setObject(6, approval.actorId());
+            }
+
+            @Override
+            public int getBatchSize() {
+                return approvals.size();
+            }
+        });
     }
 
     @Override
@@ -789,6 +883,37 @@ public class JdbcVoucherRepository implements VoucherRepository {
                 values (?, ?, 'VOUCHER', ?, ?, ?, ?, ?, ?::jsonb, ?::jsonb)
                 """, UUID.randomUUID(), ledgerId, voucherId, revision, action, actorId, reason,
                 beforeData, afterData);
+    }
+
+    @Override
+    public void recordRevisionsBatch(List<RevisionInsert> revisions) {
+        if (revisions.isEmpty()) {
+            return;
+        }
+        jdbcTemplate.batchUpdate("""
+                insert into audit_revision (id, ledger_id, aggregate_type, aggregate_id, revision, action,
+                    actor_id, reason, before_data, after_data)
+                values (?, ?, 'VOUCHER', ?, ?, ?, ?, ?, ?::jsonb, ?::jsonb)
+                """, new BatchPreparedStatementSetter() {
+            @Override
+            public void setValues(java.sql.PreparedStatement ps, int index) throws java.sql.SQLException {
+                RevisionInsert revision = revisions.get(index);
+                ps.setObject(1, UUID.randomUUID());
+                ps.setObject(2, revision.ledgerId());
+                ps.setObject(3, revision.voucherId());
+                ps.setInt(4, revision.revision());
+                ps.setString(5, revision.action());
+                ps.setObject(6, revision.actorId());
+                ps.setString(7, revision.reason());
+                ps.setString(8, revision.beforeData());
+                ps.setString(9, revision.afterData());
+            }
+
+            @Override
+            public int getBatchSize() {
+                return revisions.size();
+            }
+        });
     }
 
     private VoucherResponses.Voucher voucher(UUID id, UUID ledgerId, UUID periodId, LocalDate voucherDate,

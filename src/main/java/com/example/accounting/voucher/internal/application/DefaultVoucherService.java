@@ -48,6 +48,10 @@ public class DefaultVoucherService implements VoucherService, GeneratedVoucherCo
 
     // 同时审批记账开关：改为 false 即恢复原有的人工提交、审批和记账流程。
     private static final boolean AUTO_APPROVE_AND_POST_ON_SAVE = true;
+    private static final int BATCH_AUDIT_FLUSH_SIZE = 1000;
+    private static final Set<String> PROFIT_LOSS_CATEGORIES = Set.of(
+            "OPERATING_REVENUE", "OTHER_INCOME", "OPERATING_COST_AND_TAX",
+            "OTHER_EXPENSE", "PERIOD_EXPENSE", "INCOME_TAX", "PRIOR_YEAR_ADJUSTMENT");
 
     private final VoucherRepository vouchers;
     private final LedgerAccessService ledgerAccess;
@@ -131,6 +135,8 @@ public class DefaultVoucherService implements VoucherService, GeneratedVoucherCo
         boolean projectionGuardChecked = false;
         List<VoucherResponses.Voucher> created = new ArrayList<>(items.size());
         Map<UUID, List<BalanceProjectionService.ScopeKey>> scopesByPeriod = new LinkedHashMap<>();
+        List<VoucherRepository.RevisionInsert> pendingRevisions = new ArrayList<>();
+        List<VoucherRepository.ApprovalInsert> pendingApprovals = new ArrayList<>();
         for (BatchCreateItem item : items) {
             VoucherRequests.Create request = item.request();
             String key = item.idempotencyKey() == null || item.idempotencyKey().isBlank()
@@ -165,14 +171,24 @@ public class DefaultVoucherService implements VoucherService, GeneratedVoucherCo
             String voucherNumber = resolveVoucherNumber(ledgerId, periodId, request.voucherNumber());
             vouchers.createVoucher(voucherId, ledgerId, periodId, request.voucherDate(),
                     voucherType, voucherNumber, request.summary(), context.approvalRequired(), null, actorId);
-            List<VoucherRepository.LineInsert> insertedLines =
+            InsertedLines inserted =
                     insertLinesWithCache(ledgerId, voucherId, context, request.lines(), List.of(), cache);
-            VoucherSnapshot draftSnapshot = snapshot(ledgerId, voucherId);
-            vouchers.recordRevision(ledgerId, voucherId, 1, "CREATE", actorId, null, null, toJson(draftSnapshot));
+            VoucherSnapshot draftSnapshot = new VoucherSnapshot(
+                    voucherId, ledgerId, periodId, request.voucherDate(), voucherType, voucherNumber,
+                    request.summary(), "DRAFT", context.approvalRequired(), 0L, null, null,
+                    inserted.snapshotLines());
+            String draftJson = toJson(draftSnapshot);
+            pendingRevisions.add(new VoucherRepository.RevisionInsert(
+                    ledgerId, voucherId, 1, "CREATE", actorId, null, null, draftJson));
             VoucherResponses.Voucher finalized = finalizeBatchOnSave(
-                    actorId, ledgerId, voucherId, draftSnapshot, insertedLines, cache, scopesByPeriod);
+                    actorId, ledgerId, voucherId, context, draftSnapshot, draftJson, inserted.lineInserts(),
+                    cache, scopesByPeriod, pendingRevisions, pendingApprovals);
             created.add(finalized);
+            if (pendingRevisions.size() >= BATCH_AUDIT_FLUSH_SIZE) {
+                flushBatchAuditRecords(pendingApprovals, pendingRevisions);
+            }
         }
+        flushBatchAuditRecords(pendingApprovals, pendingRevisions);
         if (!scopesByPeriod.isEmpty()) {
             balanceProjection.applyVoucherBatch(ledgerId, scopesByPeriod);
         }
@@ -317,7 +333,7 @@ public class DefaultVoucherService implements VoucherService, GeneratedVoucherCo
         insertLinesWithCache(ledgerId, voucherId, context, lines, previousLines, null);
     }
 
-    private List<VoucherRepository.LineInsert> insertLinesWithCache(
+    private InsertedLines insertLinesWithCache(
             UUID ledgerId, UUID voucherId, LedgerContext context, List<VoucherRequests.Line> lines,
             List<VoucherLineSnapshot> previousLines, BatchLookupCache cache) {
         List<VoucherRequests.Line> effectiveLines = lines.stream().filter(line -> !isBlankLine(line)).toList();
@@ -364,6 +380,7 @@ public class DefaultVoucherService implements VoucherService, GeneratedVoucherCo
             combinations = new HashMap<>();
         }
         List<VoucherRepository.LineInsert> inserts = new ArrayList<>(effectiveLines.size());
+        List<VoucherLineSnapshot> snapshotLines = new ArrayList<>(effectiveLines.size());
         List<VoucherRepository.LineDimensionInsert> dimensionInserts = new ArrayList<>();
         for (VoucherRequests.Line line : effectiveLines) {
             if (line.accountId() == null || line.originalAmount() == null) {
@@ -421,9 +438,24 @@ public class DefaultVoucherService implements VoucherService, GeneratedVoucherCo
                                 : "Every dimension value must be active and belong to its ledger and type");
             }
             UUID lineId = UUID.randomUUID();
+            BigDecimal baseAmount = original.multiply(rate).setScale(2, RoundingMode.HALF_UP);
             inserts.add(new VoucherRepository.LineInsert(lineId, ledgerId, voucherId, lineNo++, line.accountId(),
-                    line.side(), line.currency(), original, rate, original.multiply(rate).setScale(2, RoundingMode.HALF_UP),
+                    line.side(), line.currency(), original, rate, baseAmount,
                     line.summary(), cashFlowItemId, line.quantity(), line.unitPrice(), combination.id()));
+            List<VoucherResponses.Dimension> snapshotDimensions = dimensions.isEmpty()
+                    ? List.of()
+                    : dimensions.stream()
+                            .map(dimension -> new VoucherResponses.Dimension(
+                                    dimension.dimensionTypeId(), dimension.dimensionValueId()))
+                            .sorted(java.util.Comparator.comparing(dimension -> dimension.dimensionTypeId().toString()))
+                            .toList();
+            BigDecimal normalizedQuantity = line.quantity() == null
+                    ? null : line.quantity().setScale(6, RoundingMode.HALF_UP);
+            BigDecimal normalizedUnitPrice = line.unitPrice() == null
+                    ? null : line.unitPrice().setScale(8, RoundingMode.HALF_UP);
+            snapshotLines.add(new VoucherLineSnapshot(lineId, currentLineNo, line.accountId(),
+                    line.side(), line.currency(), original, rate, baseAmount,
+                    line.summary(), cashFlowItemId, normalizedQuantity, normalizedUnitPrice, snapshotDimensions));
             for (VoucherRequests.Dimension dimension : dimensions) {
                 dimensionInserts.add(new VoucherRepository.LineDimensionInsert(lineId, ledgerId,
                         dimension.dimensionTypeId(), dimension.dimensionValueId()));
@@ -431,7 +463,7 @@ public class DefaultVoucherService implements VoucherService, GeneratedVoucherCo
         }
         vouchers.createLines(inserts);
         vouchers.createLineDimensionsBatch(dimensionInserts);
-        return inserts;
+        return new InsertedLines(inserts, snapshotLines);
     }
 
     private void ensureBalancedVoucher(UUID ledgerId, UUID voucherId) {
@@ -648,37 +680,44 @@ public class DefaultVoucherService implements VoucherService, GeneratedVoucherCo
     }
 
     private VoucherResponses.Voucher finalizeBatchOnSave(
-            UUID actorId, UUID ledgerId, UUID voucherId, VoucherSnapshot draftSnapshot,
+            UUID actorId, UUID ledgerId, UUID voucherId, LedgerContext context,
+            VoucherSnapshot draftSnapshot, String draftJson,
             List<VoucherRepository.LineInsert> insertedLines, BatchLookupCache cache,
-            Map<UUID, List<BalanceProjectionService.ScopeKey>> scopesByPeriod) {
-        ensureBatchPostable(ledgerId, voucherId, insertedLines, cache.cashFlowContract());
-        changeStatus(ledgerId, voucherId, "DRAFT", "VALIDATED", actorId);
+            Map<UUID, List<BalanceProjectionService.ScopeKey>> scopesByPeriod,
+            List<VoucherRepository.RevisionInsert> pendingRevisions,
+            List<VoucherRepository.ApprovalInsert> pendingApprovals) {
+        ensureBatchPostable(context, draftSnapshot, insertedLines, cache);
         VoucherSnapshot validatedSnapshot = draftSnapshot.withStatusAndVersion("VALIDATED", draftSnapshot.version() + 1);
-        vouchers.recordRevision(ledgerId, voucherId, 2, "VALIDATE", actorId, null,
-                toJson(draftSnapshot), toJson(validatedSnapshot));
+        String validatedJson = toJson(validatedSnapshot);
+        pendingRevisions.add(new VoucherRepository.RevisionInsert(
+                ledgerId, voucherId, 2, "VALIDATE", actorId, null, draftJson, validatedJson));
         if (!AUTO_APPROVE_AND_POST_ON_SAVE) {
+            changeStatus(ledgerId, voucherId, "DRAFT", "VALIDATED", actorId);
             return validatedSnapshot.toResponse();
         }
-        changeStatus(ledgerId, voucherId, "VALIDATED", "SUBMITTED", actorId);
-        approval(ledgerId, voucherId, "SUBMIT", null, actorId);
         VoucherSnapshot submittedSnapshot = validatedSnapshot.withStatusAndVersion("SUBMITTED", validatedSnapshot.version() + 1);
-        vouchers.recordRevision(ledgerId, voucherId, 3, "SUBMIT", actorId, null,
-                toJson(validatedSnapshot), toJson(submittedSnapshot));
+        String submittedJson = toJson(submittedSnapshot);
+        pendingApprovals.add(new VoucherRepository.ApprovalInsert(ledgerId, voucherId, "SUBMIT", null, actorId));
+        pendingRevisions.add(new VoucherRepository.RevisionInsert(
+                ledgerId, voucherId, 3, "SUBMIT", actorId, null, validatedJson, submittedJson));
 
         String comment = "Automatically approved on save";
-        changeStatus(ledgerId, voucherId, "SUBMITTED", "APPROVED", actorId);
-        approval(ledgerId, voucherId, "APPROVE", comment, actorId);
         VoucherSnapshot approvedSnapshot = submittedSnapshot.withStatusAndVersion("APPROVED", submittedSnapshot.version() + 1);
-        vouchers.recordRevision(ledgerId, voucherId, 4, "APPROVE", actorId, comment,
-                toJson(submittedSnapshot), toJson(approvedSnapshot));
+        String approvedJson = toJson(approvedSnapshot);
+        pendingApprovals.add(new VoucherRepository.ApprovalInsert(ledgerId, voucherId, "APPROVE", comment, actorId));
+        pendingRevisions.add(new VoucherRepository.RevisionInsert(
+                ledgerId, voucherId, 4, "APPROVE", actorId, comment, submittedJson, approvedJson));
 
-        vouchers.reclassifyAccountingRole(ledgerId, voucherId);
-        if (!vouchers.post(ledgerId, voucherId, "APPROVED", actorId)) {
+        if (isProfitLossTransferCandidate(insertedLines, cache.profitAccountId(), cache.controlsByAccount())) {
+            vouchers.reclassifyAccountingRole(ledgerId, voucherId);
+        }
+        if (!vouchers.postFromDraft(ledgerId, voucherId, actorId, 4, 4L)) {
             throw problem(409, "VOUCHER_STATE_INVALID", "Invalid voucher state", "The voucher state has changed");
         }
         VoucherSnapshot postedSnapshot = approvedSnapshot.withStatusAndVersion("POSTED", approvedSnapshot.version() + 1);
-        vouchers.recordRevision(ledgerId, voucherId, 5, "POST", actorId, null,
-                toJson(approvedSnapshot), toJson(postedSnapshot));
+        String postedJson = toJson(postedSnapshot);
+        pendingRevisions.add(new VoucherRepository.RevisionInsert(
+                ledgerId, voucherId, 5, "POST", actorId, null, approvedJson, postedJson));
         List<BalanceProjectionService.ScopeKey> periodScope = scopesByPeriod.computeIfAbsent(
                 draftSnapshot.periodId(), ignored -> new ArrayList<>());
         for (VoucherRepository.LineInsert line : insertedLines) {
@@ -686,6 +725,42 @@ public class DefaultVoucherService implements VoucherService, GeneratedVoucherCo
                     line.accountId(), line.dimensionCombinationId(), line.currency()));
         }
         return postedSnapshot.toResponse();
+    }
+
+    private void flushBatchAuditRecords(
+            List<VoucherRepository.ApprovalInsert> pendingApprovals,
+            List<VoucherRepository.RevisionInsert> pendingRevisions) {
+        if (!pendingApprovals.isEmpty()) {
+            vouchers.recordApprovalsBatch(pendingApprovals);
+            pendingApprovals.clear();
+        }
+        if (!pendingRevisions.isEmpty()) {
+            vouchers.recordRevisionsBatch(pendingRevisions);
+            pendingRevisions.clear();
+        }
+    }
+
+    private boolean isProfitLossTransferCandidate(
+            List<VoucherRepository.LineInsert> insertedLines, UUID profitAccountId,
+            Map<UUID, VoucherRepository.AccountControls> controlsByAccount) {
+        if (profitAccountId == null) {
+            return false;
+        }
+        boolean hasProfitAccount = false;
+        boolean hasProfitLossAccount = false;
+        for (VoucherRepository.LineInsert line : insertedLines) {
+            if (profitAccountId.equals(line.accountId())) {
+                hasProfitAccount = true;
+                continue;
+            }
+            VoucherRepository.AccountControls controls = controlsByAccount.get(line.accountId());
+            if (controls == null || controls.category() == null
+                    || !PROFIT_LOSS_CATEGORIES.contains(controls.category())) {
+                return false;
+            }
+            hasProfitLossAccount = true;
+        }
+        return hasProfitAccount && hasProfitLossAccount;
     }
 
     private BatchLookupCache preloadBatchCache(UUID ledgerId, List<BatchCreateItem> items) {
@@ -723,8 +798,10 @@ public class DefaultVoucherService implements VoucherService, GeneratedVoucherCo
         Set<String> activeDimensionBindings = requestedDimensionBindings.isEmpty()
                 ? Set.of() : vouchers.activeDimensionBindings(ledgerId, requestedDimensionBindings);
         CashFlowClassificationReader.Contract cashFlowContract = cashFlowPolicy.contract(ledgerId);
+        UUID profitAccountId = vouchers.resolveProfitAccountId(ledgerId).orElse(null);
         return new BatchLookupCache(controlsByAccount, activeAccounts, activeCashFlowItems,
-                activeDimensionBindings, new HashMap<>(), cashFlowContract, new HashMap<>(), new HashSet<>());
+                activeDimensionBindings, new HashMap<>(), cashFlowContract, profitAccountId,
+                new HashMap<>(), new HashSet<>());
     }
 
     private LedgerContext resolveBatchLedgerContext(
@@ -752,8 +829,8 @@ public class DefaultVoucherService implements VoucherService, GeneratedVoucherCo
     }
 
     private void ensureBatchPostable(
-            UUID ledgerId, UUID voucherId, List<VoucherRepository.LineInsert> insertedLines,
-            CashFlowClassificationReader.Contract contract) {
+            LedgerContext context, VoucherSnapshot draftSnapshot,
+            List<VoucherRepository.LineInsert> insertedLines, BatchLookupCache cache) {
         BigDecimal debit = BigDecimal.ZERO;
         BigDecimal credit = BigDecimal.ZERO;
         for (VoucherRepository.LineInsert line : insertedLines) {
@@ -767,8 +844,53 @@ public class DefaultVoucherService implements VoucherService, GeneratedVoucherCo
             throw problem(422, "VOUCHER_NOT_BALANCED", "Voucher is not balanced",
                     "A voucher needs at least two lines and equal debit and credit base amounts");
         }
-        ensureControlsComplete(ledgerId, voucherId, List.of());
-        requireCashFlowClassificationForLines(contract, insertedLines);
+        ensureBatchControlsComplete(context.cashFlowCheckEnabled(), draftSnapshot.lines(), cache.controlsByAccount());
+        requireCashFlowClassificationForLines(cache.cashFlowContract(), insertedLines);
+    }
+
+    private void ensureBatchControlsComplete(
+            boolean cashFlowCheckEnabled, List<VoucherLineSnapshot> lines,
+            Map<UUID, VoucherRepository.AccountControls> controlsByAccount) {
+        for (VoucherLineSnapshot line : lines) {
+            VoucherRepository.AccountControls controls = controlsByAccount.get(line.accountId());
+            if (controls == null) {
+                throw problem(422, "VOUCHER_CONTROL_INCOMPLETE", "Voucher controls are incomplete",
+                        "Complete required cash flow, quantity, and account dimensions before validation");
+            }
+            if (cashFlowCheckEnabled && controls.cashFlowRequired() && line.cashFlowItemId() == null) {
+                throw problem(422, "VOUCHER_CONTROL_INCOMPLETE", "Voucher controls are incomplete",
+                        "Complete required cash flow, quantity, and account dimensions before validation");
+            }
+            if (controls.quantityEnabled()) {
+                if (line.quantity() == null || line.unitPrice() == null
+                        || line.quantity().signum() <= 0 || line.unitPrice().signum() <= 0
+                        || line.quantity().multiply(line.unitPrice()).setScale(4, RoundingMode.HALF_UP)
+                        .compareTo(line.originalAmount()) != 0) {
+                    throw problem(422, "VOUCHER_CONTROL_INCOMPLETE", "Voucher controls are incomplete",
+                            "Complete required cash flow, quantity, and account dimensions before validation");
+                }
+            }
+            Set<UUID> requiredDimensions = controls.requiredDimensionTypeIds();
+            if (!requiredDimensions.isEmpty()) {
+                if (line.dimensions().size() < requiredDimensions.size()) {
+                    throw problem(422, "VOUCHER_CONTROL_INCOMPLETE", "Voucher controls are incomplete",
+                            "Complete required cash flow, quantity, and account dimensions before validation");
+                }
+                for (UUID requiredTypeId : requiredDimensions) {
+                    boolean present = false;
+                    for (VoucherResponses.Dimension actual : line.dimensions()) {
+                        if (requiredTypeId.equals(actual.dimensionTypeId())) {
+                            present = true;
+                            break;
+                        }
+                    }
+                    if (!present) {
+                        throw problem(422, "VOUCHER_CONTROL_INCOMPLETE", "Voucher controls are incomplete",
+                                "Complete required cash flow, quantity, and account dimensions before validation");
+                    }
+                }
+            }
+        }
     }
 
     private void requireCashFlowClassificationForLines(
@@ -1322,6 +1444,11 @@ public class DefaultVoucherService implements VoucherService, GeneratedVoucherCo
         return new ApiProblemException(status, code, title, detail, false);
     }
 
+    private record InsertedLines(
+            List<VoucherRepository.LineInsert> lineInserts,
+            List<VoucherLineSnapshot> snapshotLines) {
+    }
+
     private record BatchLookupCache(
             Map<UUID, VoucherRepository.AccountControls> controlsByAccount,
             Set<UUID> activeAccounts,
@@ -1329,6 +1456,7 @@ public class DefaultVoucherService implements VoucherService, GeneratedVoucherCo
             Set<String> activeDimensionBindings,
             Map<String, DimensionCombinationStore.Resolved> combinations,
             CashFlowClassificationReader.Contract cashFlowContract,
+            UUID profitAccountId,
             Map<LocalDate, LedgerContext> contextsByDate,
             Set<UUID> lockedOpenPeriods) {
     }

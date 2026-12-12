@@ -81,6 +81,9 @@ public interface VoucherRepository {
     /** Derives the internal business role from the voucher lines and same-period posted facts. */
     void reclassifyAccountingRole(UUID ledgerId, UUID voucherId);
 
+    /** Resolves the active leaf equity profit account used for P&L transfer classification. */
+    Optional<UUID> resolveProfitAccountId(UUID ledgerId);
+
     List<VoucherResponses.Voucher> list(UUID ledgerId, int limit, int offset);
 
     List<VoucherResponses.Voucher> list(UUID ledgerId, String periodCode, int limit, int offset);
@@ -107,7 +110,11 @@ public interface VoucherRepository {
 
     boolean post(UUID ledgerId, UUID voucherId, String expectedStatus, UUID actorId);
 
+    boolean postFromDraft(UUID ledgerId, UUID voucherId, UUID actorId, int revisionIncrement, long versionIncrement);
+
     void recordApproval(UUID ledgerId, UUID voucherId, String action, String comment, UUID actorId);
+
+    void recordApprovalsBatch(List<ApprovalInsert> approvals);
 
     boolean deleteVoucher(UUID ledgerId, UUID voucherId, long expectedVersion);
 
@@ -122,6 +129,8 @@ public interface VoucherRepository {
 
     void recordRevision(UUID ledgerId, UUID voucherId, int revision, String action, UUID actorId, String reason,
                         String beforeData, String afterData);
+
+    void recordRevisionsBatch(List<RevisionInsert> revisions);
 
     record Idempotency(String requestHash, UUID voucherId) {
     }
@@ -139,8 +148,15 @@ public interface VoucherRepository {
     }
 
     record AccountControls(boolean cashFlowRequired, UUID defaultCashFlowItemId,
-                           boolean quantityEnabled, String unitName,
-                           List<UUID> dimensionTypeIds) {
+                           boolean quantityEnabled, String unitName, String category,
+                           List<UUID> dimensionTypeIds, Set<UUID> requiredDimensionTypeIds) {
+    }
+
+    record ApprovalInsert(UUID ledgerId, UUID voucherId, String action, String comment, UUID actorId) {
+    }
+
+    record RevisionInsert(UUID ledgerId, UUID voucherId, int revision, String action, UUID actorId,
+                          String reason, String beforeData, String afterData) {
     }
 
     record LineInsert(UUID lineId, UUID ledgerId, UUID voucherId, int lineNo, UUID accountId, String side,

@@ -738,6 +738,131 @@ class RollingBalanceProjectionIntegrationTest {
         }
     }
 
+    @Test
+    void batchCreatePreservesAuditSnapshotsApprovalsAccountingRolesAndAllControlChecks() throws Exception {
+        UUID actorId = UUID.randomUUID();
+        UUID ledgerId = ledgers.create(new CurrentUserResolver.ResolvedUser(
+                        actorId, "batch-controls-audit", actorId.toString()),
+                new LedgerRequests.Create("batch controls and audit", "SME", "v1", "CNY",
+                        LocalDate.of(2026, 1, 1), false)).id();
+        jdbc.update("update ledger set enable_cash_flow_check = true where id = ?", ledgerId);
+        UUID jan = period(ledgerId, "2026-01");
+        UUID cash = account(ledgerId, "1001");
+        UUID revenue = account(ledgerId, "5001");
+        UUID profit = account(ledgerId, "3103");
+        UUID salesItem = jdbc.queryForObject(
+                "select id from cash_flow_item where ledger_id = ? and code = 'SME_CF_01_SALES_RECEIPTS'",
+                UUID.class, ledgerId);
+        LedgerResponses.DimensionType customer = customerType(actorId, ledgerId);
+        LedgerResponses.DimensionType project = projectType(actorId, ledgerId);
+        LedgerResponses.DimensionValue customerA = ledgers.createDimensionValue(actorId, ledgerId,
+                customer.id(), new LedgerRequests.DimensionValueCreate("BC-A", "批量客户A"));
+        LedgerResponses.DimensionValue projectA = ledgers.createDimensionValue(actorId, ledgerId,
+                project.id(), new LedgerRequests.DimensionValueCreate("BP-A", "批量项目A"));
+        UUID controlled = ledgers.createAccount(actorId, ledgerId, new LedgerRequests.AccountCreate(
+                "1418", "批量受控科目", "ASSET.ACCOUNTS_RECEIVABLE", "CURRENT_ASSET", "DEBIT", null,
+                true, null, true, "件",
+                List.of(new LedgerRequests.DimensionRequirement(customer.id(), true),
+                        new LedgerRequests.DimensionRequirement(project.id(), false)))).id();
+
+        // 1. Missing required dimension -> VOUCHER_CONTROL_INCOMPLETE
+        assertThatThrownBy(() -> vouchers.createBatch(actorId, ledgerId, List.of(
+                new VoucherService.BatchCreateItem(new VoucherRequests.Create(
+                        jan, LocalDate.of(2026, 1, 10), "记", "1", "missing required dim",
+                        List.of(new VoucherRequests.Line(controlled, "DEBIT", "CNY", new BigDecimal("20"),
+                                        BigDecimal.ONE, "line", salesItem, new BigDecimal("2"), new BigDecimal("10"),
+                                        List.of(new VoucherRequests.Dimension(project.id(), projectA.id()))),
+                                line(revenue, "CREDIT", "20"))),
+                        "ctrl-missing-dim"))))
+                .isInstanceOfSatisfying(ApiProblemException.class,
+                        err -> assertThat(err.code()).isEqualTo("VOUCHER_CONTROL_INCOMPLETE"));
+
+        // 2. Missing quantity/unitPrice on quantity-enabled account -> VOUCHER_CONTROL_INCOMPLETE
+        assertThatThrownBy(() -> vouchers.createBatch(actorId, ledgerId, List.of(
+                new VoucherService.BatchCreateItem(new VoucherRequests.Create(
+                        jan, LocalDate.of(2026, 1, 10), "记", "1", "missing quantity",
+                        List.of(new VoucherRequests.Line(controlled, "DEBIT", "CNY", new BigDecimal("20"),
+                                        BigDecimal.ONE, "line", salesItem, null, null,
+                                        List.of(new VoucherRequests.Dimension(customer.id(), customerA.id()))),
+                                line(revenue, "CREDIT", "20"))),
+                        "ctrl-missing-qty"))))
+                .isInstanceOfSatisfying(ApiProblemException.class,
+                        err -> assertThat(err.code()).isEqualTo("VOUCHER_CONTROL_INCOMPLETE"));
+
+        // 3. Missing required cashFlowItemId when ledger cash flow check is enabled -> VOUCHER_CONTROL_INCOMPLETE
+        assertThatThrownBy(() -> vouchers.createBatch(actorId, ledgerId, List.of(
+                new VoucherService.BatchCreateItem(new VoucherRequests.Create(
+                        jan, LocalDate.of(2026, 1, 10), "记", "1", "missing cash flow item",
+                        List.of(new VoucherRequests.Line(controlled, "DEBIT", "CNY", new BigDecimal("20"),
+                                        BigDecimal.ONE, "line", null, new BigDecimal("2"), new BigDecimal("10"),
+                                        List.of(new VoucherRequests.Dimension(customer.id(), customerA.id()))),
+                                line(revenue, "CREDIT", "20"))),
+                        "ctrl-missing-cf"))))
+                .isInstanceOfSatisfying(ApiProblemException.class,
+                        err -> assertThat(err.code()).isEqualTo("VOUCHER_CONTROL_INCOMPLETE"));
+
+        // 4. Valid batch with controlled operating voucher + genuine P&L transfer voucher + mixed non-transfer voucher
+        VoucherRequests.Create operatingReq = new VoucherRequests.Create(
+                jan, LocalDate.of(2026, 1, 15), "记", "1", "Operating revenue",
+                List.of(new VoucherRequests.Line(controlled, "DEBIT", "CNY", new BigDecimal("100"),
+                                BigDecimal.ONE, "qty+dims", salesItem, new BigDecimal("4"), new BigDecimal("25"),
+                                List.of(new VoucherRequests.Dimension(project.id(), projectA.id()),
+                                        new VoucherRequests.Dimension(customer.id(), customerA.id()))),
+                        new VoucherRequests.Line(revenue, "CREDIT", "CNY", new BigDecimal("100"),
+                                BigDecimal.ONE, "rev", null, null, null, List.of())));
+        VoucherRequests.Create closingReq = new VoucherRequests.Create(
+                jan, LocalDate.of(2026, 1, 31), "记", "2", "Close revenue to profit",
+                List.of(new VoucherRequests.Line(revenue, "DEBIT", "CNY", new BigDecimal("100"),
+                                BigDecimal.ONE, "close rev", null, null, null, List.of()),
+                        new VoucherRequests.Line(profit, "CREDIT", "CNY", new BigDecimal("100"),
+                                BigDecimal.ONE, "to profit", null, null, null, List.of())));
+        VoucherRequests.Create mixedReq = new VoucherRequests.Create(
+                jan, LocalDate.of(2026, 1, 31), "记", "3", "Mixed non-transfer",
+                List.of(new VoucherRequests.Line(cash, "DEBIT", "CNY", new BigDecimal("50"),
+                                BigDecimal.ONE, "cash", salesItem, null, null, List.of()),
+                        new VoucherRequests.Line(profit, "CREDIT", "CNY", new BigDecimal("50"),
+                                BigDecimal.ONE, "profit", null, null, null, List.of())));
+
+        List<VoucherResponses.Voucher> batch = vouchers.createBatch(actorId, ledgerId, List.of(
+                new VoucherService.BatchCreateItem(operatingReq, "audit-batch:1"),
+                new VoucherService.BatchCreateItem(closingReq, "audit-batch:2"),
+                new VoucherService.BatchCreateItem(mixedReq, "audit-batch:3")));
+        assertThat(batch).hasSize(3);
+
+        // Verify accounting_role classification
+        assertThat(jdbc.queryForObject("select accounting_role from voucher where id = ?", String.class,
+                batch.get(0).id())).isEqualTo("OPERATING");
+        assertThat(jdbc.queryForObject("select accounting_role from voucher where id = ?", String.class,
+                batch.get(1).id())).isEqualTo("PROFIT_LOSS_TRANSFER");
+        assertThat(jdbc.queryForObject("select accounting_role from voucher where id = ?", String.class,
+                batch.get(2).id())).isEqualTo("OPERATING");
+
+        // Verify version/current_revision, 5 audit_revisions, 2 voucher_approvals, and JSON snapshot fidelity
+        var opVoucher = batch.get(0);
+        assertThat(opVoucher.version()).isEqualTo(4L);
+        assertThat(jdbc.queryForObject("select current_revision from voucher where id = ?", Integer.class,
+                opVoucher.id())).isEqualTo(5);
+        assertThat(jdbc.queryForObject("select count(*) from voucher_approval where ledger_id = ?", Long.class,
+                ledgerId)).isEqualTo(6L);
+        List<VoucherResponses.Revision> revisions = vouchers.listRevisions(actorId, ledgerId, opVoucher.id());
+        assertThat(revisions).extracting(VoucherResponses.Revision::action)
+                .containsExactly("CREATE", "VALIDATE", "SUBMIT", "APPROVE", "POST");
+        assertThat(revisions).extracting(VoucherResponses.Revision::revision)
+                .containsExactly(1, 2, 3, 4, 5);
+        var mapper = new com.fasterxml.jackson.databind.ObjectMapper();
+        var postAfter = mapper.readTree(revisions.get(4).afterData());
+        assertThat(postAfter.path("status").asText()).isEqualTo("POSTED");
+        assertThat(postAfter.path("version").asLong()).isEqualTo(4L);
+        var controlledJson = postAfter.path("lines").get(0);
+        assertThat(controlledJson.path("quantity").decimalValue()).isEqualByComparingTo("4");
+        assertThat(controlledJson.path("unitPrice").decimalValue()).isEqualByComparingTo("25");
+        assertThat(controlledJson.path("dimensions")).hasSize(2);
+        // Stored revision must be restorable via restoreRevision
+        VoucherResponses.Voucher restored = vouchers.restoreRevision(actorId, ledgerId, opVoucher.id(), 5);
+        assertThat(restored.summary()).isEqualTo("Operating revenue");
+        assertThat(restored.lines().get(0).quantity()).isEqualByComparingTo("4");
+    }
+
     private List<Map<String, Object>> fullAccountBalanceSnapshot(UUID ledgerId, String periodCode) {
         return jdbc.queryForList("""
                 select a.code, b.opening_debit_base, b.opening_credit_base,
