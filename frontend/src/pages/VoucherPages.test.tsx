@@ -498,7 +498,13 @@ describe('VoucherListPage', () => {
     ))
   })
 
-  it('lets the user choose whether to merge entries before downloading', async () => {
+  it.each(['period', 'selected', 'switch to period'])('exports the requested scope (%s)', async (scope) => {
+    const vouchers = ['1', '2'].map((number) => ({
+      id: `voucher-${number}`, ledgerId: 'ledger-1', periodId: 'period-1', voucherDate: '2026-06-11',
+      voucherType: '记', voucherNumber: number, summary: `凭证 ${number}`, status: 'DRAFT',
+      approvalRequired: false, version: 0, lines: [],
+    }))
+    vi.mocked(apiFetchWithHeaders).mockResolvedValue({ data: vouchers, headers: new Headers({ 'X-Total-Count': '2' }) })
     const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
     const createObjectUrl = vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:kingdee-vouchers')
     const revokeObjectUrl = vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => {})
@@ -521,17 +527,36 @@ describe('VoucherListPage', () => {
 
     const exportButton = screen.getByRole('button', { name: /导出金蝶凭证/ })
     await waitFor(() => expect(exportButton).toBeEnabled())
+    if (scope !== 'period') {
+      fireEvent.click(await screen.findByRole('checkbox', { name: '选择凭证 记-1' }))
+    }
     fireEvent.click(exportButton)
+    const selection = screen.getByRole('checkbox', { name: '仅导出已选凭证' })
+    if (scope === 'period') {
+      expect(selection).toBeDisabled()
+    } else {
+      expect(selection).toBeChecked()
+      expect(screen.getByText(/已选 1 张凭证/)).toBeInTheDocument()
+    }
+    if (scope === 'switch to period') fireEvent.click(selection)
     expect(screen.getByText(/收款-主营、付款-日常、付款-主营、银行费用/)).toBeInTheDocument()
     fireEvent.click(screen.getByRole('checkbox', { name: '合并同类分录' }))
     fireEvent.click(within(screen.getByRole('dialog', { name: '导出金蝶凭证' }))
       .getByRole('button', { name: /^导\s*出$/ }))
 
     await waitFor(() => expect(downloadedFileName).toBe('kingdee-vouchers.xlsx'))
-    expect(apiFetch).toHaveBeenCalledWith(
-      '/ledgers/ledger-1/data-exchange/kingdee:export?mergeEntries=true&startDate=2026-06-01&endDate=2026-06-30',
-      { localUserId: 'user-1', localUserName: 'admin' },
-    )
+    if (scope === 'selected') {
+      expect(apiFetch).toHaveBeenCalledWith(
+        '/ledgers/ledger-1/data-exchange/kingdee:export',
+        { localUserId: 'user-1', localUserName: 'admin' },
+        expect.objectContaining({ method: 'POST', body: JSON.stringify({ mergeEntries: true, voucherIds: ['voucher-1'] }) }),
+      )
+    } else {
+      expect(apiFetch).toHaveBeenCalledWith(
+        '/ledgers/ledger-1/data-exchange/kingdee:export?mergeEntries=true&startDate=2026-06-01&endDate=2026-06-30',
+        { localUserId: 'user-1', localUserName: 'admin' },
+      )
+    }
     expect(createObjectUrl).toHaveBeenCalledWith(expect.any(Blob))
     expect(revokeObjectUrl).toHaveBeenCalledWith('blob:kingdee-vouchers')
   })

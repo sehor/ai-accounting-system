@@ -50,13 +50,14 @@ export function VoucherListPage() {
   const [selectedKeys, setSelectedKeys] = useState<string[]>([])
   const [bulkAction, setBulkAction] = useState<'approve' | 'delete' | null>(null)
   const [bulkComment, setBulkComment] = useState('')
-  const [exportOpen, setExportOpen] = useState(false)
+  const [exportScope, setExportScope] = useState<'range' | 'selected' | null>(null)
   const [renumberOpen, setRenumberOpen] = useState(false)
   const [mergeEntries, setMergeEntries] = useState(false)
   const periodStartDate = periods.data?.find((period) => period.periodCode === periodFrom)?.startDate
   const periodEndDate = periods.data?.find((period) => period.periodCode === periodTo)?.endDate
   const effectiveStartDate = laterDate(periodStartDate, startDate)
   const effectiveEndDate = earlierDate(periodEndDate, endDate)
+  const canExportRange = Boolean(effectiveStartDate && effectiveEndDate)
   const rangeLabel = periodFrom && periodTo
     ? `${periodLabel(periodFrom)}${periodFrom === periodTo ? '' : `至${periodLabel(periodTo)}`}`
     : '当前期间范围'
@@ -160,15 +161,23 @@ export function VoucherListPage() {
     onError: (error) => message.error(error instanceof ApiError ? error.message : '金蝶凭证导入失败'),
   })
   const exportKingdee = useMutation({
-    mutationFn: (shouldMerge: boolean) => {
+    mutationFn: ({ mergeEntries, voucherIds }: { mergeEntries: boolean; voucherIds?: string[] }) => {
+      if (voucherIds) {
+        return apiData(openApiClient.POST('/v1/ledgers/{ledgerId}/data-exchange/kingdee:export', {
+          headers: apiHeaders(session!),
+          params: { path: { ledgerId } },
+          body: { mergeEntries, voucherIds },
+          parseAs: 'blob',
+        }))
+      }
       return apiData(openApiClient.GET('/v1/ledgers/{ledgerId}/data-exchange/kingdee:export', {
         headers: apiHeaders(session!),
-        params: { path: { ledgerId }, query: { mergeEntries: shouldMerge, startDate: effectiveStartDate, endDate: effectiveEndDate } },
+        params: { path: { ledgerId }, query: { mergeEntries, startDate: effectiveStartDate, endDate: effectiveEndDate } },
         parseAs: 'blob',
       }))
     },
     onSuccess: (blob) => {
-      setExportOpen(false)
+      setExportScope(null)
       const url = URL.createObjectURL(blob)
       const anchor = document.createElement('a')
       anchor.href = url
@@ -251,8 +260,8 @@ export function VoucherListPage() {
             return false
           }}><Button icon={<UploadOutlined />} loading={importKingdee.isPending}>导入金蝶凭证</Button></Upload>
           <Button icon={<DownloadOutlined />} loading={exportKingdee.isPending}
-            disabled={!effectiveStartDate || !effectiveEndDate}
-            onClick={() => setExportOpen(true)}>导出金蝶凭证</Button>
+            disabled={!canExportRange && !selected.length}
+            onClick={() => setExportScope(selected.length ? 'selected' : 'range')}>导出金蝶凭证</Button>
           {['OWNER', 'EDITOR'].includes(role.data?.role || '') && <Button icon={<SortAscendingOutlined />} onClick={() => setRenumberOpen(true)}>整理凭证号</Button>}
         </div>
         <Button type="primary" icon={<PlusOutlined />} onClick={() => navigate(`/ledgers/${ledgerId}/vouchers/new`)}>录凭证</Button>
@@ -382,10 +391,17 @@ export function VoucherListPage() {
           || (queryKey[0] === 'book' && ['sub-ledger', 'dimension-ledger'].includes(String(queryKey[2])))
         ) })
       }} />}
-    <Modal open={exportOpen} title="导出金蝶凭证" okText="导出" cancelText="取消"
-      confirmLoading={exportKingdee.isPending} onCancel={() => setExportOpen(false)} onOk={() => exportKingdee.mutate(mergeEntries)}>
+    <Modal open={exportScope !== null} title="导出金蝶凭证" okText="导出" cancelText="取消"
+      confirmLoading={exportKingdee.isPending} onCancel={() => setExportScope(null)}
+      okButtonProps={{ disabled: exportScope === 'selected' ? !selected.length : !canExportRange }}
+      onOk={() => exportKingdee.mutate({
+        mergeEntries,
+        voucherIds: exportScope === 'selected' ? selected.map((voucher) => voucher.id) : undefined,
+      })}>
       <Space direction="vertical" size={4}>
-        <Typography.Text>导出范围：{rangeLabel}</Typography.Text>
+        <Typography.Text>导出范围：{exportScope === 'selected' ? `已选 ${selected.length} 张凭证` : rangeLabel}</Typography.Text>
+        <Checkbox checked={exportScope === 'selected'} disabled={!selected.length}
+          onChange={(event) => setExportScope(event.target.checked ? 'selected' : 'range')}>仅导出已选凭证</Checkbox>
         <Checkbox checked={mergeEntries} onChange={(event) => setMergeEntries(event.target.checked)}>合并同类分录</Checkbox>
         <Typography.Text type="secondary">仅合并同月、同银行，且一级科目符合“收款-主营、付款-日常、付款-主营、银行费用”之一的凭证。</Typography.Text>
       </Space>

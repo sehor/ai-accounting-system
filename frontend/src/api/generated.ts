@@ -1336,7 +1336,7 @@ export interface paths {
         };
         get: operations["exportKingdee"];
         put?: never;
-        post?: never;
+        post: operations["exportSelectedKingdee"];
         delete?: never;
         options?: never;
         head?: never;
@@ -2677,6 +2677,10 @@ export interface components {
             voucherCount: number;
             /** Format: int32 */
             rowCount: number;
+        };
+        SelectedKingdeeExport: {
+            voucherIds: string[];
+            mergeEntries?: boolean;
         };
         /** @default null */
         DimensionLedgerDimensionValue: {
@@ -6263,6 +6267,32 @@ export interface operations {
             cookie?: never;
         };
         requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": string;
+                };
+            };
+        };
+    };
+    exportSelectedKingdee: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                ledgerId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SelectedKingdeeExport"];
+            };
+        };
         responses: {
             /** @description OK */
             200: {

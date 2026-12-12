@@ -7,6 +7,7 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -14,6 +15,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import com.example.accounting.identity.CurrentUserResolver;
 import java.time.LocalDate;
+import java.util.List;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import org.springframework.http.HttpHeaders;
@@ -87,5 +89,36 @@ class DataExchangeControllerTest {
                 .andExpect(content().bytes(new byte[]{7, 8, 9}));
 
         verify(service).exportKingdee(actorId, ledgerId, false, startDate, endDate);
+    }
+
+    @Test
+    void passesOnlyTheSelectedVoucherIdsToTheExporter() throws Exception {
+        UUID actorId = UUID.randomUUID();
+        UUID ledgerId = UUID.randomUUID();
+        UUID voucherId = UUID.randomUUID();
+        when(service.exportSelectedKingdee(actorId, ledgerId, true, List.of(voucherId)))
+                .thenReturn(new byte[]{1, 2, 3});
+        when(service.exportSelectedKingdee(actorId, ledgerId, false, List.of(voucherId)))
+                .thenReturn(new byte[]{4, 5, 6});
+
+        mockMvc.perform(post("/v1/ledgers/{ledgerId}/data-exchange/kingdee:export", ledgerId)
+                        .header("X-User-Id", actorId)
+                        .contentType("application/json")
+                        .content("{\"voucherIds\":[\"%s\"],\"mergeEntries\":true}".formatted(voucherId)))
+                .andExpect(status().isOk())
+                .andExpect(content().bytes(new byte[]{1, 2, 3}));
+
+        mockMvc.perform(post("/v1/ledgers/{ledgerId}/data-exchange/kingdee:export", ledgerId)
+                        .header("X-User-Id", actorId)
+                        .contentType("application/json")
+                        .content("{\"voucherIds\":[\"%s\"]}".formatted(voucherId)))
+                .andExpect(status().isOk())
+                .andExpect(content().bytes(new byte[]{4, 5, 6}));
+
+        mockMvc.perform(post("/v1/ledgers/{ledgerId}/data-exchange/kingdee:export", ledgerId)
+                        .header("X-User-Id", actorId)
+                        .contentType("application/json")
+                        .content("{\"voucherIds\":[]}"))
+                .andExpect(status().isBadRequest());
     }
 }
