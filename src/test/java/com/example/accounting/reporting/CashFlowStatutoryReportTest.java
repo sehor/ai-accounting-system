@@ -19,6 +19,8 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
 
 /**
  * End-to-end statutory cash flow statement (会小企 03 表): SME/CNY only, two
@@ -42,6 +44,9 @@ class CashFlowStatutoryReportTest {
 
     @Autowired
     private BalanceProjectionRepository projection;
+
+    @Autowired
+    private PlatformTransactionManager transactions;
 
     @Test
     void cashFlowStatementReturnsTwentyTwoRowsTwoColumnsAndPassingChecks() {
@@ -70,7 +75,7 @@ class CashFlowStatutoryReportTest {
         applyProjection(fixture.ledgerId);
 
         StatutoryReportResponses.Statement statement = reportingService.statutoryStatement(
-                user, fixture.ledgerId, "cash-flow", "2026-02");
+                user, fixture.ledgerId, "cash-flow", "2026-02", "VOUCHER");
 
         assertThat(statement.reportType()).isEqualTo("cash-flow");
         assertThat(statement.templateCode()).isEqualTo("SME-2011-17");
@@ -130,7 +135,7 @@ class CashFlowStatutoryReportTest {
         applyProjection(fixture.ledgerId);
 
         StatutoryReportResponses.Statement statement = reportingService.statutoryStatement(
-                user, fixture.ledgerId, "cash-flow", "2026-01");
+                user, fixture.ledgerId, "cash-flow", "2026-01", "VOUCHER");
 
         assertThat(statement.dataQuality().status()).isEqualTo("INCOMPLETE");
         assertThat(statement.dataQuality().primaryUnclassifiedVoucherCount()).isEqualTo(1);
@@ -148,6 +153,40 @@ class CashFlowStatutoryReportTest {
                 .contains("CF_CLOSING_BALANCE");
         assertThat(statement.checks()).filteredOn(check -> "CF_CLOSING_BALANCE".equals(check.key()))
                 .anyMatch(check -> !check.passed());
+    }
+
+    @Test
+    void cashFlowSourceDefaultsFollowLedgerSettingAndExplicitSourceOverridesIt() {
+        Fixture fixture = newFixture();
+        voucherService.create(fixture.userId, fixture.ledgerId, new VoucherRequests.Create(
+                fixture.periodId, LocalDate.of(2026, 1, 6), "记", "1", "unclassified capital",
+                List.of(line(fixture.cash, "DEBIT", "50.00", null),
+                        line(fixture.capital, "CREDIT", "50.00", null))));
+        applyProjection(fixture.ledgerId);
+
+        var defaultFormula = reportingService.statutoryStatement(
+                fixture.userId, fixture.ledgerId, "cash-flow", "2026-01");
+        assertThat(defaultFormula.cashFlowSource()).isEqualTo("FORMULA");
+        assertThat(defaultFormula.calculationVersion()).isEqualTo("DERIVED_V1");
+        assertThat(defaultFormula.dataQuality().status()).isEqualTo("ESTIMATED");
+        assertThat(defaultFormula.dataQuality().samples()).isEmpty();
+        assertThat(line(defaultFormula, "cf-22").primaryAmount()).isEqualByComparingTo("50.00");
+
+        var explicitVoucher = reportingService.statutoryStatement(
+                fixture.userId, fixture.ledgerId, "cash-flow", "2026-01", "VOUCHER");
+        assertThat(explicitVoucher.cashFlowSource()).isEqualTo("VOUCHER");
+        assertThat(explicitVoucher.calculationVersion()).isEqualTo("CASH_FLOW");
+        assertThat(explicitVoucher.dataQuality().status()).isEqualTo("INCOMPLETE");
+        assertThat(explicitVoucher.dataQuality().primaryUnclassifiedLineCount()).isEqualTo(1);
+
+        ledgerService.renameLedger(fixture.userId, fixture.ledgerId,
+                new LedgerRequests.Rename(null, null, true));
+        var defaultVoucher = reportingService.statutoryStatement(
+                fixture.userId, fixture.ledgerId, "cash-flow", "2026-01");
+        assertThat(defaultVoucher).isEqualTo(explicitVoucher);
+        var explicitFormula = reportingService.statutoryStatement(
+                fixture.userId, fixture.ledgerId, "cash-flow", "2026-01", "FORMULA");
+        assertThat(explicitFormula).isEqualTo(defaultFormula);
     }
 
     @Test
@@ -240,7 +279,9 @@ class CashFlowStatutoryReportTest {
         for (int attempt = 0; attempt < 100
                 && !(projection.status(ledgerId, "2026-01").fresh()
                         && projection.status(ledgerId, "2026-02").fresh()); attempt++) {
-            if (!projection.applyPendingBatch(200, 5000)) {
+            // Match the worker's batch transaction: projection temp tables live until commit.
+            if (!Boolean.TRUE.equals(new TransactionTemplate(transactions)
+                    .execute(status -> projection.applyPendingBatch(200, 5000)))) {
                 Thread.onSpinWait();
             }
         }

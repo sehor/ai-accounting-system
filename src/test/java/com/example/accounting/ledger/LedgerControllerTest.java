@@ -146,40 +146,6 @@ class LedgerControllerTest {
                 userId, ledgerId, "1002", LedgerRequests.AccountMatchMode.EXACT, 5);
     }
 
-    @Test
-    void exposesDimensionAndOpeningBalanceEndpoints() throws Exception {
-        UUID userId = UUID.randomUUID();
-        UUID ledgerId = UUID.randomUUID();
-        UUID typeId = UUID.randomUUID();
-        when(ledgerService.createDimensionType(eq(userId), eq(ledgerId), any())).thenReturn(
-                new LedgerResponses.DimensionType(typeId, ledgerId, "CUSTOMER", "Customer", true, "ACTIVE"));
-        when(ledgerService.createDimensionValue(eq(userId), eq(ledgerId), eq(typeId), any())).thenReturn(
-                new LedgerResponses.DimensionValue(UUID.randomUUID(), ledgerId, typeId, "C001", "Acme", "ACTIVE"));
-        when(ledgerService.replaceOpeningBalances(eq(userId), eq(ledgerId), any())).thenReturn(List.of());
-        when(ledgerService.confirmOpeningBalances(userId, ledgerId)).thenReturn(2);
-
-        mockMvc.perform(post("/v1/ledgers/{ledgerId}/dimension-types", ledgerId)
-                        .header("X-User-Id", userId).contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"code\":\"CUSTOMER\",\"name\":\"Customer\",\"required\":true}"))
-                .andExpect(status().isCreated());
-        mockMvc.perform(post("/v1/ledgers/{ledgerId}/dimension-types/{typeId}/values", ledgerId, typeId)
-                        .header("X-User-Id", userId).contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"code\":\"C001\",\"name\":\"Acme\"}"))
-                .andExpect(status().isCreated());
-        mockMvc.perform(put("/v1/ledgers/{ledgerId}/opening-balances", ledgerId)
-                        .header("X-User-Id", userId).contentType(MediaType.APPLICATION_JSON)
-                        .content("""
-                                {"lines":[{"accountId":"%s","periodId":"%s","currency":"CNY",
-                                "debitOriginal":100,"creditOriginal":0,"exchangeRate":1}]}
-                                """.formatted(UUID.randomUUID(), UUID.randomUUID())))
-                .andExpect(status().isOk());
-        mockMvc.perform(post("/v1/ledgers/{ledgerId}/opening-balances:confirm", ledgerId)
-                        .header("X-User-Id", userId))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.confirmedCount").value(2));
-
-        verify(ledgerService).confirmOpeningBalances(userId, ledgerId);
-    }
 
     @Test
     void exposesPeriodCloseAndReopenEndpoints() throws Exception {

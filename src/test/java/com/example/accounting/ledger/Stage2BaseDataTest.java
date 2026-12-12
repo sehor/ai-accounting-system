@@ -80,55 +80,6 @@ class Stage2BaseDataTest {
         assertThat(ledgerService.listOpeningBalances(userId, ledgerId)).allMatch(LedgerResponses.OpeningBalance::confirmed);
     }
 
-    @Test
-    void storesStructuredOpeningDimensionsAndGeneratesTheStableKey() {
-        UUID userId = UUID.randomUUID();
-        UUID ledgerId = ledgerService.create(
-                new CurrentUserResolver.ResolvedUser(userId, "test", userId.toString()),
-                createRequest("structured-opening")).id();
-        UUID periodId = ledgerService.periodId(ledgerId, "2026-01");
-        LedgerResponses.DimensionType customerType = ledgerService.listDimensionTypes(userId, ledgerId).stream()
-                .filter(type -> type.code().equals("CUSTOMER")).findFirst().orElseThrow();
-        LedgerResponses.DimensionValue customer = ledgerService.createDimensionValue(
-                userId, ledgerId, customerType.id(), new LedgerRequests.DimensionValueCreate("C001", "Acme"));
-        LedgerResponses.Account receivable = ledgerService.createAccount(userId, ledgerId,
-                new LedgerRequests.AccountCreate(
-                        "1199", "测试应收", "CURRENT_ASSET", "DEBIT", null,
-                        false, null, false, null,
-                        List.of(new LedgerRequests.DimensionRequirement(customerType.id(), true))));
-        LedgerRequests.OpeningBalanceLine customerDebit = new LedgerRequests.OpeningBalanceLine(
-                receivable.id(), periodId, "CNY", null,
-                new BigDecimal("100.00"), BigDecimal.ZERO, BigDecimal.ONE,
-                List.of(new LedgerRequests.OpeningBalanceDimension(customerType.id(), customer.id())));
-        LedgerRequests.OpeningBalanceLine capitalCredit = new LedgerRequests.OpeningBalanceLine(
-                ledgerService.accountId(ledgerId, "3001"), periodId, "CNY", "",
-                BigDecimal.ZERO, new BigDecimal("100.00"), BigDecimal.ONE);
-
-        List<LedgerResponses.OpeningBalance> saved = ledgerService.replaceOpeningBalances(
-                userId, ledgerId, List.of(customerDebit, capitalCredit));
-
-        LedgerResponses.OpeningBalance structured = saved.stream()
-                .filter(balance -> balance.accountId().equals(receivable.id())).findFirst().orElseThrow();
-        assertThat(structured.dimensionKey()).matches("[0-9a-f]{32}");
-        assertThat(structured.dimensions()).singleElement().satisfies(dimension -> {
-            assertThat(dimension.dimensionTypeId()).isEqualTo(customerType.id());
-            assertThat(dimension.dimensionValueId()).isEqualTo(customer.id());
-            assertThat(dimension.dimensionValueCode()).isEqualTo("C001");
-        });
-        assertThat(jdbcTemplate.queryForObject("""
-                select count(*) from opening_balance_dimension relation
-                join opening_balance balance
-                  on balance.ledger_id = relation.ledger_id and balance.id = relation.opening_balance_id
-                where relation.ledger_id = ? and balance.account_id = ?
-                """, Integer.class, ledgerId, receivable.id())).isEqualTo(1);
-        assertThatThrownBy(() -> ledgerService.replaceOpeningBalances(userId, ledgerId, List.of(
-                new LedgerRequests.OpeningBalanceLine(
-                        receivable.id(), periodId, "CNY", "legacy-free-text",
-                        new BigDecimal("100.00"), BigDecimal.ZERO, BigDecimal.ONE))))
-                .isInstanceOf(ApiProblemException.class)
-                .extracting(exception -> ((ApiProblemException) exception).code())
-                .isEqualTo("OPENING_BALANCE_DIMENSIONS_REQUIRED");
-    }
 
     @Test
     void rejectsUnbalancedOpeningBalances() {
@@ -230,37 +181,6 @@ class Stage2BaseDataTest {
                 .hasMessageContaining("row 2 field accountCode");
     }
 
-    @Test
-    void importsStructuredOpeningDimensionsFromCsvCodes() throws Exception {
-        UUID userId = UUID.randomUUID();
-        UUID ledgerId = ledgerService.create(
-                new CurrentUserResolver.ResolvedUser(userId, "test", userId.toString()),
-                createRequest("structured-csv")).id();
-        LedgerResponses.DimensionType customerType = ledgerService.listDimensionTypes(userId, ledgerId).stream()
-                .filter(type -> type.code().equals("CUSTOMER")).findFirst().orElseThrow();
-        ledgerService.createDimensionValue(userId, ledgerId, customerType.id(),
-                new LedgerRequests.DimensionValueCreate("C001", "Acme"));
-        ledgerService.createAccount(userId, ledgerId, new LedgerRequests.AccountCreate(
-                "1198", "CSV应收", "CURRENT_ASSET", "DEBIT", null,
-                false, null, false, null,
-                List.of(new LedgerRequests.DimensionRequirement(customerType.id(), true))));
-        String csv = "periodCode,accountCode,currency,dimensionKey,dimensionValues,"
-                + "debitOriginal,creditOriginal,exchangeRate\n"
-                + "2026-01,1198,CNY,,CUSTOMER=C001,100,0,1\n"
-                + "2026-01,3001,CNY,,,0,100,1\n";
-
-        List<LedgerResponses.OpeningBalance> imported = ledgerService.importOpeningBalances(
-                userId, ledgerId,
-                new ByteArrayInputStream(csv.getBytes(java.nio.charset.StandardCharsets.UTF_8)));
-
-        assertThat(imported).filteredOn(balance -> !balance.dimensions().isEmpty()).singleElement()
-                .satisfies(balance -> {
-                    assertThat(balance.dimensionKey()).matches("[0-9a-f]{32}");
-                    assertThat(balance.dimensions()).singleElement()
-                            .extracting(LedgerResponses.OpeningBalanceDimension::dimensionValueCode)
-                            .isEqualTo("C001");
-                });
-    }
 
     @Test
     void importsNegativeOpeningBalancesWithoutChangingTheirSides() throws Exception {

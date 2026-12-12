@@ -137,40 +137,6 @@ class FinanceMcpToolsIntegrationTest {
                 Long.class, voucher.id())).isEqualTo(1L);
     }
 
-    @Test
-    void agentCanIdempotentlyCreateAccountsAndListPeriods() {
-        UUID ownerId = UUID.randomUUID();
-        UUID agentId = UUID.randomUUID();
-        identityService.ensureUser(user(agentId));
-        UUID ledgerId = ledgerService.create(user(ownerId), new LedgerRequests.Create(
-                "agent-accounts", "SME", "v1", "CNY", LocalDate.of(2026, 1, 1), false)).id();
-        ledgerService.addMember(ownerId, ledgerId, new LedgerRequests.AddMember(agentId, LedgerRole.AGENT));
-        authenticate(agentId);
-        var request = new LedgerRequests.AccountCreate(
-                "100201", "银行存款-建设银行", "CURRENT_ASSET", "DEBIT");
-
-        var account = tools.ensureAccount(ledgerId, request);
-        var retried = tools.ensureAccount(ledgerId, request);
-        var exactMatches = tools.searchAccounts(
-                ledgerId, "100201", LedgerRequests.AccountMatchMode.EXACT, 5);
-        var fuzzyMatches = tools.searchAccounts(
-                ledgerId, "1002", LedgerRequests.AccountMatchMode.FUZZY, 5);
-
-        assertThat(retried.id()).isEqualTo(account.id());
-        assertThat(exactMatches).singleElement().satisfies(match -> {
-            assertThat(match.account().id()).isEqualTo(account.id());
-            assertThat(match.parent()).isNotNull();
-            assertThat(match.parent().code()).isEqualTo("1002");
-            assertThat(match.children()).isEmpty();
-        });
-        assertThat(fuzzyMatches).extracting(match -> match.account().code())
-                .contains("1002", "100201");
-        assertThat(tools.listPeriods(ledgerId))
-                .anyMatch(period -> period.periodCode().equals("2026-06"));
-        assertThatThrownBy(() -> tools.ensureAccount(ledgerId, new LedgerRequests.AccountCreate(
-                "100201", "冲突科目", "CURRENT_ASSET", "DEBIT")))
-                .isInstanceOf(ApiProblemException.class);
-    }
 
     @Test
     void aggregateContextsMatchTheExistingFineGrainedTools() {

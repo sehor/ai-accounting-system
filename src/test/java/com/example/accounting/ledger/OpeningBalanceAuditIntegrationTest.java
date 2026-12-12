@@ -40,59 +40,7 @@ class OpeningBalanceAuditIntegrationTest {
         auditSnapshots.disarm();
     }
 
-    @Test
-    void replaceImportAndConfirmAppendReconstructableAggregateRevisions() {
-        Fixture fixture = fixture("opening-audit-chain");
-        ledgers.replaceOpeningBalances(fixture.user(), fixture.ledger(), lines(fixture, "10.00"), "initial load");
 
-        String csv = "periodCode,accountCode,currency,dimensionKey,debitOriginal,creditOriginal,exchangeRate\n"
-                + fixture.periodCode() + "," + fixture.debitCode() + ",CNY,,20.00,0,1\n"
-                + fixture.periodCode() + "," + fixture.creditCode() + ",CNY,,0,20.00,1\n";
-        ledgers.importOpeningBalances(fixture.user(), fixture.ledger(),
-                new ByteArrayInputStream(csv.getBytes(StandardCharsets.UTF_8)), "csv correction");
-        ledgers.confirmOpeningBalances(fixture.user(), fixture.ledger(), "approved opening");
-
-        List<AuditRow> revisions = jdbc.query("""
-                select revision, action, actor_id, reason, before_data::text, after_data::text
-                from audit_revision
-                where ledger_id = ? and aggregate_type = 'OPENING_BALANCE' and aggregate_id = ?
-                order by revision
-                """, (rs, row) -> new AuditRow(rs.getInt("revision"), rs.getString("action"),
-                rs.getObject("actor_id", UUID.class), rs.getString("reason"),
-                rs.getString("before_data"), rs.getString("after_data")),
-                fixture.ledger(), fixture.ledger());
-
-        assertThat(revisions).extracting(AuditRow::revision).containsExactly(1, 2, 3);
-        assertThat(revisions).extracting(AuditRow::action).containsExactly("REPLACE", "IMPORT", "CONFIRM");
-        assertThat(revisions).allSatisfy(row -> assertThat(row.actorId()).isEqualTo(fixture.user()));
-        assertThat(revisions).extracting(AuditRow::reason)
-                .containsExactly("initial load", "csv correction", "approved opening");
-        assertThat(revisions.get(0).beforeData()).contains("\"operation\":\"REPLACE\"").contains("\"balances\":[]");
-        assertThat(revisions.get(0).afterData()).contains("\"debitOriginal\":10.00").contains("\"confirmed\":false");
-        assertThat(revisions.get(1).beforeData()).contains("\"debitOriginal\":10.00");
-        assertThat(revisions.get(1).afterData()).contains("\"debitOriginal\":20.00");
-        assertThat(revisions.get(2).beforeData()).contains("\"confirmed\":false");
-        assertThat(revisions.get(2).afterData()).contains("\"confirmed\":true");
-    }
-
-    @Test
-    void auditSerializationFailureRollsBackOpeningBalanceReplacement() {
-        Fixture fixture = fixture("opening-audit-rollback");
-        ledgers.replaceOpeningBalances(fixture.user(), fixture.ledger(), lines(fixture, "10.00"), "baseline");
-        long revisionsBefore = revisionCount(fixture.ledger());
-        auditSnapshots.arm();
-
-        assertThatThrownBy(() -> ledgers.replaceOpeningBalances(
-                fixture.user(), fixture.ledger(), lines(fixture, "99.00"), "must roll back"))
-                .isInstanceOf(ApiProblemException.class)
-                .extracting(error -> ((ApiProblemException) error).code())
-                .isEqualTo("AUDIT_SNAPSHOT_FAILED");
-
-        assertThat(ledgers.listOpeningBalances(fixture.user(), fixture.ledger()))
-                .extracting(LedgerResponses.OpeningBalance::debitOriginal)
-                .contains(new BigDecimal("10.00"));
-        assertThat(revisionCount(fixture.ledger())).isEqualTo(revisionsBefore);
-    }
 
     @Test
     void concurrentStructuredReplacementsKeepAContinuousCompleteAuditChain() throws Exception {

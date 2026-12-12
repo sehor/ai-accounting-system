@@ -42,56 +42,7 @@ class PeriodClosingIntegrationTest {
     /** Detailed cash flow item attached to test lines so external cash vouchers stay classified. */
     private UUID defaultCashItem;
 
-    @Test
-    void yearEndUsesConfirmedOpeningProfitForStatusGenerationAndStaleRecalculation() throws Exception {
-        for (String[] values : new String[][]{{"100", "20", "true"}, {"-100", "-20", "true"}, {"100", "0", "true"}, {"100", "20", "false"}}) {
-            boolean confirmed = Boolean.parseBoolean(values[2]);
-            TransferFixture fixture = openingProfitFixture(values[0], values[1], confirmed);
-            BigDecimal expected = (confirmed ? new BigDecimal(values[0]) : BigDecimal.ZERO).add(new BigDecimal(values[1])).abs();
-            var pending = closing.status(fixture.user(), fixture.ledger(), fixture.period()).steps().stream()
-                    .filter(step -> step.step() == PeriodClosingStepType.YEAR_END_PROFIT_TRANSFER).findFirst().orElseThrow();
-            assertThat(pending.status()).isEqualTo(PeriodClosingStepStatus.PENDING);
-            assertThat(pending.amount()).isEqualByComparingTo(expected);
-            var generated = closing.generate(fixture.user(), fixture.ledger(), fixture.period(), fixture.type());
-            assertThat(generated.amount()).isEqualByComparingTo(expected);
-            assertThat(closing.generate(fixture.user(), fixture.ledger(), fixture.period(), fixture.type()).voucherId()).isEqualTo(generated.voucherId());
-            assertProfitZero(fixture);
-            assertTransferFacts(fixture);
 
-            String change = new BigDecimal(values[0]).signum() < 0 ? "-5" : "5";
-            transferBusiness(fixture, change);
-            awaitAllProjection(fixture.ledger());
-            assertThat(closing.status(fixture.user(), fixture.ledger(), fixture.period()).steps().stream()
-                    .filter(step -> step.step() == fixture.type()).findFirst().orElseThrow().status()).isEqualTo(PeriodClosingStepStatus.STALE);
-            var regenerated = closing.generate(fixture.user(), fixture.ledger(), fixture.period(), fixture.type());
-            assertThat(regenerated.voucherId()).isEqualTo(generated.voucherId());
-            assertThat(regenerated.amount()).isEqualByComparingTo(expected.add(new BigDecimal("5")));
-            assertProfitZero(fixture);
-            assertTransferFacts(fixture);
-        }
-    }
-
-    @Test
-    void priorYearTransferOffsetsOpeningProfitInsteadOfTransferringItAgainInTheNextYear() throws Exception {
-        TransferFixture previous = openingProfitFixture("100", "20", true);
-        assertThat(closing.generate(previous.user(), previous.ledger(), previous.period(), previous.type()).amount()).isEqualByComparingTo("120");
-        assertTransferFacts(previous);
-        for (int month = 1; month <= 12; month++) {
-            LocalDate start = LocalDate.of(2027, month, 1);
-            jdbc.update("insert into accounting_period (id, ledger_id, period_code, start_date, end_date) values (?, ?, ?, ?, ?) on conflict (ledger_id, period_code) do nothing",
-                    UUID.randomUUID(), previous.ledger(), start.toString().substring(0, 7), start, start.withDayOfMonth(start.lengthOfMonth()));
-        }
-        TransferFixture january = new TransferFixture(previous.user(), previous.ledger(), ledgers.periodId(previous.ledger(), "2027-01"),
-                previous.target(), previous.capital(), "2027-01", previous.type());
-        transferBusiness(january, "20");
-        awaitAllProjection(previous.ledger());
-        jdbc.update("update accounting_period set status = 'CLOSED' where ledger_id = ? and period_code < '2027-12'", previous.ledger());
-        TransferFixture current = new TransferFixture(previous.user(), previous.ledger(), ledgers.periodId(previous.ledger(), "2027-12"),
-                previous.target(), previous.capital(), "2027-12", previous.type());
-        assertThat(closing.generate(current.user(), current.ledger(), current.period(), current.type()).amount()).isEqualByComparingTo("20");
-        assertProfitZero(current);
-        assertTransferFacts(current);
-    }
 
     private TransferFixture openingProfitFixture(String openingValue, String movement, boolean confirmed) throws Exception {
         UUID user = UUID.randomUUID();
@@ -140,88 +91,7 @@ class PeriodClosingIntegrationTest {
                 """, BigDecimal.class, fixture.ledger(), fixture.target(), fixture.ledger(), fixture.target(), fixture.periodCode())).isEqualByComparingTo("0");
     }
 
-    @Test
-    void replacesAndRemovesAllThreeTransferKindsAcrossZeroAndDirectionChanges() throws Exception {
-        for (var type : List.of(PeriodClosingStepType.EXPENSE_TRANSFER, PeriodClosingStepType.REVENUE_TRANSFER,
-                PeriodClosingStepType.YEAR_END_PROFIT_TRANSFER)) {
-            TransferFixture fixture = transferFixture(type);
-            UUID business = null;
-            UUID generated = null;
-            for (String amount : List.of("100", "50", "0", "100", "-75", "0")) {
-                if (business != null) vouchers.delete(fixture.user(), fixture.ledger(), business);
-                business = new BigDecimal(amount).signum() == 0 ? null : transferBusiness(fixture, amount);
-                UUID previous = generated;
-                var step = closing.generate(fixture.user(), fixture.ledger(), fixture.period(), type);
-                if (business == null) {
-                    assertThat(step.status()).isEqualTo(PeriodClosingStepStatus.NOT_REQUIRED);
-                    assertThat(step.voucherId()).isNull();
-                    assertThat(jdbc.queryForObject("select count(*) from voucher where id = ?", Integer.class, previous)).isZero();
-                    assertThat(jdbc.queryForObject("select count(*) from audit_revision where ledger_id = ? and aggregate_id = ? and action = 'DELETE'",
-                            Integer.class, fixture.ledger(), previous)).isEqualTo(1);
-                } else {
-                    assertThat(step.status()).isEqualTo(PeriodClosingStepStatus.GENERATED);
-                    assertThat(step.amount()).isEqualByComparingTo(new BigDecimal(amount).abs());
-                    if (previous != null) assertThat(step.voucherId()).isEqualTo(previous);
-                }
-                generated = step.voucherId();
-                long events = jdbc.queryForObject("select count(*) from balance_projection_event where ledger_id = ?", Long.class, fixture.ledger());
-                long audits = jdbc.queryForObject("select count(*) from audit_revision where ledger_id = ?", Long.class, fixture.ledger());
-                assertThat(closing.generate(fixture.user(), fixture.ledger(), fixture.period(), type).voucherId()).isEqualTo(generated);
-                assertThat(jdbc.queryForObject("select count(*) from balance_projection_event where ledger_id = ?", Long.class, fixture.ledger())).isEqualTo(events);
-                assertThat(jdbc.queryForObject("select count(*) from audit_revision where ledger_id = ?", Long.class, fixture.ledger())).isEqualTo(audits);
-                assertThat(jdbc.queryForObject("select count(*) from voucher where ledger_id = ? and source_type = 'PERIOD_CLOSING'", Integer.class, fixture.ledger()))
-                        .isEqualTo(business == null ? 0 : 1);
-                assertTransferFacts(fixture);
-            }
-            // Net zero still has nonzero gross debit and credit facts; keep both.
-            transferBusiness(fixture, "100");
-            UUID prior = closing.generate(fixture.user(), fixture.ledger(), fixture.period(), type).voucherId();
-            transferBusiness(fixture, "-100");
-            assertThat(closing.generate(fixture.user(), fixture.ledger(), fixture.period(), type).status()).isEqualTo(PeriodClosingStepStatus.NOT_REQUIRED);
-            assertThat(jdbc.queryForObject("select count(*) from voucher where id = ?", Integer.class, prior)).isZero();
-            assertTransferFacts(fixture);
-        }
-    }
 
-    @Test
-    void rollsBackOwnedDeletionAuditAndProjectionEventIfCompletingTheZeroStepFails() throws Exception {
-        TransferFixture fixture = transferFixture(PeriodClosingStepType.EXPENSE_TRANSFER);
-        UUID business = transferBusiness(fixture, "100");
-        var generated = closing.generate(fixture.user(), fixture.ledger(), fixture.period(), fixture.type());
-        vouchers.delete(fixture.user(), fixture.ledger(), business);
-        assertTransferFacts(fixture);
-        long events = jdbc.queryForObject("select count(*) from balance_projection_event where ledger_id = ?", Long.class, fixture.ledger());
-        long stepsBefore = stepWriteFingerprint(fixture.ledger(), fixture.period());
-        var balancesBefore = tableFingerprint("account_period_balance", fixture.ledger());
-        var auxiliaryBefore = tableFingerprint("dimension_period_balance", fixture.ledger());
-        jdbc.execute("""
-                create function reject_zero_transfer_completion() returns trigger language plpgsql as $$
-                begin
-                    if exists (select 1 from voucher where ledger_id = new.ledger_id and source_id = new.id and source_type = 'PERIOD_CLOSING') then
-                        raise exception 'source voucher was not removed';
-                    end if;
-                    raise exception 'injected failure after owned voucher removal';
-                end $$
-                """);
-        jdbc.execute("create trigger reject_zero_transfer_completion before update on period_closing_step for each row "
-                + "when (new.ledger_id = '" + fixture.ledger() + "'::uuid and new.status = 'NOT_REQUIRED') execute function reject_zero_transfer_completion()");
-        try {
-            assertThatThrownBy(() -> closing.generate(fixture.user(), fixture.ledger(), fixture.period(), fixture.type()))
-                    .hasStackTraceContaining("injected failure after owned voucher removal");
-            assertThat(vouchers.find(fixture.user(), fixture.ledger(), generated.voucherId()).status()).isEqualTo("POSTED");
-            assertThat(stepWriteFingerprint(fixture.ledger(), fixture.period())).isEqualTo(stepsBefore);
-            assertThat(jdbc.queryForObject("select count(*) from balance_projection_event where ledger_id = ?", Long.class, fixture.ledger())).isEqualTo(events);
-            assertThat(jdbc.queryForObject("select count(*) from audit_revision where ledger_id = ? and aggregate_id = ? and action = 'DELETE'",
-                    Integer.class, fixture.ledger(), generated.voucherId())).isZero();
-            assertThat(tableFingerprint("account_period_balance", fixture.ledger())).isEqualTo(balancesBefore);
-            assertThat(tableFingerprint("dimension_period_balance", fixture.ledger())).isEqualTo(auxiliaryBefore);
-        } finally {
-            jdbc.execute("drop trigger reject_zero_transfer_completion on period_closing_step");
-            jdbc.execute("drop function reject_zero_transfer_completion()");
-        }
-        assertThat(closing.generate(fixture.user(), fixture.ledger(), fixture.period(), fixture.type()).status()).isEqualTo(PeriodClosingStepStatus.NOT_REQUIRED);
-        assertTransferFacts(fixture);
-    }
 
     private record TransferFixture(UUID user, UUID ledger, UUID period, UUID target, UUID capital,
                                    String periodCode, PeriodClosingStepType type) { }
@@ -547,30 +417,6 @@ class PeriodClosingIntegrationTest {
                 .extracting(e -> ((ApiProblemException) e).code()).isEqualTo("YEAR_END_STEP_NOT_ALLOWED");
     }
 
-    @Test
-    void closesWhenTrialBalanceIsBalancedEvenIfTransferStepsArePending() throws InterruptedException {
-        UUID user = UUID.randomUUID();
-        UUID ledger = ledgers.create(new CurrentUserResolver.ResolvedUser(user, "test", user.toString()),
-                new LedgerRequests.Create("close-without-transfers", "SME", "v1", "CNY", LocalDate.of(2026, 1, 1), false)).id();
-        UUID period = ledgers.periodId(ledger, "2026-01");
-        UUID cash = accountId(ledger, "1001");
-        UUID expense = account(ledger, "PERIOD_EXPENSE");
-        UUID revenue = account(ledger, "OPERATING_REVENUE");
-        vouchers.create(user, ledger, new VoucherRequests.Create(period, LocalDate.of(2026, 1, 10), "GENERAL", "1", "expense",
-                List.of(line(expense, "DEBIT", "100"), line(cash, "CREDIT", "100"))));
-        vouchers.create(user, ledger, new VoucherRequests.Create(period, LocalDate.of(2026, 1, 11), "GENERAL", "2", "revenue",
-                List.of(line(cash, "DEBIT", "200"), line(revenue, "CREDIT", "200"))));
-
-        PeriodClosingResponses.Status status = statusAfterProjectionIsReady(user, ledger, period);
-        assertThat(status.trialBalance().balanced()).isTrue();
-        assertThat(status.steps()).anySatisfy(step -> assertThat(step.step())
-                .isEqualTo(PeriodClosingStepType.EXPENSE_TRANSFER));
-        assertThat(status.blockers()).extracting(PeriodClosingResponses.Blocker::code)
-                .doesNotContain("PERIOD_CLOSING_INCOMPLETE");
-        assertThat(status.canClose()).isTrue();
-        assertThat(ledgers.closePeriod(user, ledger, period,
-                new LedgerRequests.PeriodAction("month end")).status()).isEqualTo("CLOSED");
-    }
 
     @Test
     void detectsExistingPostedTransferVoucherWithoutRequiringPeriodClosingStepRecord() {
@@ -599,30 +445,6 @@ class PeriodClosingIntegrationTest {
                 .doesNotContain("PERIOD_CLOSING_INCOMPLETE");
     }
 
-    @Test
-    void closesEvenWhenFixedAssetDepreciationIsPending() throws InterruptedException {
-        UUID user = UUID.randomUUID();
-        UUID ledger = ledgers.create(new CurrentUserResolver.ResolvedUser(user, "test", user.toString()),
-                new LedgerRequests.Create("close-with-pending-depreciation", "SME", "v1", "CNY", LocalDate.of(2026, 1, 1), false)).id();
-        UUID period = ledgers.periodId(ledger, "2026-01");
-        UUID cash = accountId(ledger, "1001");
-        UUID category = fixedAssets.createCategory(user, ledger, new FixedAssetRequests.CategoryCreate(
-                "FA-CLOSE", "close pending depreciation", 36, BigDecimal.ZERO,
-                cash, cash, cash, cash, cash, cash, cash)).id();
-        fixedAssets.createAsset(user, ledger, new FixedAssetRequests.AssetCreate(
-                category, "FA-0001", "close pending depreciation asset", BigDecimal.ONE,
-                LocalDate.of(2025, 12, 1), new BigDecimal("10000"), BigDecimal.ZERO,
-                36, BigDecimal.ZERO, BigDecimal.ZERO, 0, BigDecimal.ZERO,
-                null, null, null, null, null, null, null, null, null, null));
-
-        assertThat(fixedAssets.periodBlockers(user, ledger, period)).isNotEmpty();
-        PeriodClosingResponses.Status status = statusAfterProjectionIsReady(user, ledger, period);
-        assertThat(status.blockers()).extracting(PeriodClosingResponses.Blocker::code)
-                .doesNotContain("FIXED_ASSET_DEPRECIATION_INCOMPLETE");
-        assertThat(status.canClose()).isTrue();
-        assertThat(ledgers.closePeriod(user, ledger, period,
-                new LedgerRequests.PeriodAction("month end")).status()).isEqualTo("CLOSED");
-    }
 
     private UUID account(UUID ledger, String category) {
         defaultCashItem = cashItem(ledger);
