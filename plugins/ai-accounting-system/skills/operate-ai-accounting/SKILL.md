@@ -10,7 +10,8 @@ Use the `accounting` MCP service for all system reads and writes. Never write ac
 ## Route the task
 
 1. Resolve the exact ledger, then use `get_ledger_context` for its IDs and current configuration.
-2. Base accounting treatment on source evidence, the ledger's accounts, and relevant prior vouchers. Load a bundled skill only for its matching business type:
+2. **做账第一优先级：先查同一账套往期已过账的同类凭证。** 确定账套和业务类型后，先用 `list_vouchers` 查上期同类凭证，核对用哪个科目及借贷方向、怎么归集凭证和分录、摘要怎么写。最多往前追溯 2 个会计期间，即上期和上上期。
+3. 以可比凭证的处理方式为起点，用本期原始材料、账套有效科目和已确认规则核对本次业务，再拟制凭证。找不到可比凭证时，依据本期材料和已确认规则判断。按业务类型读取对应的专项技能：
    - Personal expense reimbursements: `process-personal-reimbursements`
    - Bank transactions: `process-bank-statements`
    - Payroll accrual: `accrue-payroll`
@@ -19,14 +20,18 @@ Use the `accounting` MCP service for all system reads and writes. Never write ac
    - Received invoices: `process-received-invoices`
    - Issued invoices: `process-issued-invoices`
    - Create or verify an accounting account: `create-accounting-account`
-3. Resolve material uncertainties for the entire requested bookkeeping batch before any accounting-system mutation. Ask the user about unresolved amounts, periods, accounts, counterparties, tax treatment, or conflicting evidence, then wait for an explicit answer. Continue read-only checks while waiting, but do not post the clear portion first, create system drafts, reclassify existing vouchers, or split the batch to bypass the unanswered question. If the user is unavailable or the turn must end without an answer, abandon execution of this batch and report that it remains unbooked with the pending questions. Silence, elapsed time, and a preselected option are not confirmation. Resume only after the user answers, rechecking current vouchers to prevent duplicates. Honor an explicit user instruction to process a specified independent subset.
-4. Call the MCP operation that matches the requested end state and report the returned IDs, status, and unresolved items.
+4. Resolve material uncertainties for the entire requested bookkeeping batch before any accounting-system mutation. Ask the user about unresolved amounts, periods, accounts, counterparties, tax treatment, or conflicting evidence, then wait for an explicit answer. Continue read-only checks while waiting, but do not post the clear portion first, create system drafts, reclassify existing vouchers, or split the batch to bypass the unanswered question. If the user is unavailable or the turn must end without an answer, abandon execution of this batch and report that it remains unbooked with the pending questions. Silence, elapsed time, and a preselected option are not confirmation. Resume only after the user answers, rechecking current vouchers to prevent duplicates. Honor an explicit user instruction to process a specified independent subset.
+5. Call the MCP operation that matches the requested end state and report the returned IDs, status, and unresolved items.
+
+## Voucher line order
+
+每张凭证必须先列全部借方分录（`DEBIT`），再列全部贷方分录（`CREDIT`）。生成或更新凭证前检查这个顺序。
 
 ## Voucher summaries
 
 Apply these rules to every voucher and voucher line, across all ledgers and business types:
 
-- Keep the summary to a short business description. First refer to comparable vouchers in the same ledger and follow their concise wording, such as `银行转账`, `支付货款`, `收货款`, `发放工资`, `缴纳税费`, or `费用报销`.
+- 凭证摘要必须简洁，可以参考往期凭证摘要。 常用写法有 `银行转账`、`支付货款`、`收货款`、`发放工资`、`缴纳税费`、`费用报销`。
 - Include only details needed to distinguish the business, such as a relevant period or purpose. Account names, amounts, and voucher fields already show the remaining accounting information.
 - Keep source row references, bank transaction IDs, original narratives, calculation details, and user-confirmation or processing notes in source attachments or reconciliation records, outside voucher and line summaries. Preserve traceability there.
 
