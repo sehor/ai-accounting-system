@@ -1,3 +1,11 @@
+## Commit scope and local evidence
+
+- Git commits may contain only source code, database migrations, and concise automated tests. This rule overrides older plans or execution guides that require committing execution records or evidence.
+- Keep raw logs, full EXPLAIN JSON, large test datasets, and `.gz` reports in ignored directories. Put new evidence and handoffs under `artifacts/local/`; do not overwrite tracked evidence files when running older scripts.
+- Execution notes and handoffs are local working material, not commit content. Read their concise conclusions; load raw evidence only for a specific investigation.
+- Stage explicit file paths and inspect the staged file list and diff before committing. Do not use force-add to include ignored artifacts.
+- Exclude local evidence, reports, and execution-record directories from Graphify input. Retaining evidence locally does not make it source material for the knowledge graph.
+
 ## graphify
 
 This project has a knowledge graph at graphify-out/ with god nodes, community structure, and cross-file relationships.

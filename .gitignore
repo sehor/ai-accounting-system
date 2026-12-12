@@ -5,6 +5,8 @@ frontend/playwright-report/
 frontend/test-results/
 data/
 artifacts/dev-logs/
+/artifacts/local/
+/docs/plans/execution-records/
 graphify-out/
 .env
 .env.*
