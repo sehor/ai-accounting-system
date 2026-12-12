@@ -8,6 +8,7 @@ import com.example.accounting.identity.CurrentUserResolver;
 import com.example.accounting.ledger.LedgerRequests;
 import com.example.accounting.ledger.LedgerResponses;
 import com.example.accounting.ledger.LedgerService;
+import com.example.accounting.reporting.internal.persistence.BalanceSnapshotRebuilder;
 import com.example.accounting.reporting.internal.port.BalanceProjectionRepository;
 import com.example.accounting.reporting.internal.port.BalanceRebuildRepository;
 import com.example.accounting.shared.balance.BalanceProjectionService;
@@ -36,6 +37,9 @@ class RollingBalanceProjectionIntegrationTest {
 
     @Autowired
     private VoucherService vouchers;
+
+    @Autowired
+    private BalanceSnapshotRebuilder snapshotRebuilder;
 
     @Autowired
     private BalanceProjectionRepository projection;
@@ -631,6 +635,140 @@ class RollingBalanceProjectionIntegrationTest {
             assertThat(dimensionBalanceSnapshot(batchLedger, month))
                     .isEqualTo(dimensionBalanceSnapshot(singleLedger, month));
         }
+    }
+
+    @Test
+    void windowFunctionRebuildPreservesNonZeroOpeningMidPeriodRebuildCrossYearIdlePeriodsAndOperatingRole() {
+        UUID actorId = UUID.randomUUID();
+        UUID ledgerId = ledgers.create(new CurrentUserResolver.ResolvedUser(
+                        actorId, "window-edge", actorId.toString()),
+                new LedgerRequests.Create("window edge cases", "SME", "v1", "CNY",
+                        LocalDate.of(2025, 11, 1), false)).id();
+        UUID nov2025 = period(ledgerId, "2025-11");
+        UUID jan2026 = period(ledgerId, "2026-01");
+        UUID mar2026 = period(ledgerId, "2026-03");
+
+        UUID arParent = account(ledgerId, "1122");
+        UUID revenue = account(ledgerId, "5001");
+        UUID profit = account(ledgerId, "3103");
+        UUID capital = account(ledgerId, "3001");
+
+        LedgerResponses.DimensionType customer = customerType(actorId, ledgerId);
+        LedgerResponses.DimensionValue customerA = ledgers.createDimensionValue(actorId, ledgerId,
+                customer.id(), new LedgerRequests.DimensionValueCreate("WE-A", "边界客户A"));
+        LedgerResponses.DimensionValue customerB = ledgers.createDimensionValue(actorId, ledgerId,
+                customer.id(), new LedgerRequests.DimensionValueCreate("WE-B", "边界客户B"));
+        UUID arLeaf = ledgers.createAccount(actorId, ledgerId,
+                new LedgerRequests.AccountCreate("112201", "应收客户", "CURRENT_ASSET", "DEBIT",
+                        arParent, false, null, false, null,
+                        List.of(new LedgerRequests.DimensionRequirement(customer.id(), true)))).id();
+
+        // Non-zero opening balances: USD + dimension on AR leaf (100 * 7 = 700), CNY on Capital (700).
+        ledgers.replaceOpeningBalances(actorId, ledgerId, List.of(
+                new LedgerRequests.OpeningBalanceLine(arLeaf, nov2025, "USD", "",
+                        new BigDecimal("100"), BigDecimal.ZERO, new BigDecimal("7"),
+                        List.of(new LedgerRequests.OpeningBalanceDimension(customer.id(), customerA.id()))),
+                new LedgerRequests.OpeningBalanceLine(capital, nov2025, "CNY", "",
+                        BigDecimal.ZERO, new BigDecimal("700"), BigDecimal.ONE, List.of())));
+        ledgers.confirmOpeningBalances(actorId, ledgerId);
+        drainProjection();
+
+        // 2025-11: operating revenue + P&L transfer to 3103 (tests operating vs period separation).
+        vouchers.create(actorId, ledgerId, new VoucherRequests.Create(
+                nov2025, LocalDate.of(2025, 11, 10), "记", "1", "Nov USD sale",
+                List.of(dimensionLine(arLeaf, "DEBIT", "USD", "20", "7", customerA),
+                        line(revenue, "CREDIT", "140"))));
+        vouchers.create(actorId, ledgerId, new VoucherRequests.Create(
+                nov2025, LocalDate.of(2025, 11, 30), "记", "2", "Nov P&L transfer",
+                List.of(line(revenue, "DEBIT", "140"), line(profit, "CREDIT", "140"))));
+
+        // 2025-12: idle period (no vouchers) across year boundary.
+        // 2026-01: new currency/customer combination + settlement on customerA.
+        vouchers.create(actorId, ledgerId, new VoucherRequests.Create(
+                jan2026, LocalDate.of(2026, 1, 15), "记", "1", "Jan CNY sale",
+                List.of(dimensionLine(arLeaf, "DEBIT", "CNY", "50", "1", customerB),
+                        line(revenue, "CREDIT", "50"))));
+        vouchers.create(actorId, ledgerId, new VoucherRequests.Create(
+                jan2026, LocalDate.of(2026, 1, 20), "记", "2", "Jan partial collect",
+                List.of(line(capital, "DEBIT", "70"),
+                        dimensionLine(arLeaf, "CREDIT", "USD", "10", "7", customerA))));
+
+        // 2026-02: idle period (no vouchers).
+        // 2026-03: later activity on customerB.
+        vouchers.create(actorId, ledgerId, new VoucherRequests.Create(
+                mar2026, LocalDate.of(2026, 3, 5), "记", "1", "Mar sale",
+                List.of(dimensionLine(arLeaf, "DEBIT", "CNY", "30", "1", customerB),
+                        line(revenue, "CREDIT", "30"))));
+
+        // Full rebuild from first period establishes ground truth.
+        snapshotRebuilder.rebuildAll(ledgerId);
+        List<String> checkedMonths = List.of("2025-11", "2025-12", "2026-01", "2026-02", "2026-03");
+        Map<String, List<Map<String, Object>>> fullAccounts = new java.util.LinkedHashMap<>();
+        Map<String, List<Map<String, Object>>> fullDims = new java.util.LinkedHashMap<>();
+        for (String month : checkedMonths) {
+            fullAccounts.put(month, fullAccountBalanceSnapshot(ledgerId, month));
+            fullDims.put(month, fullDimensionBalanceSnapshot(ledgerId, month));
+        }
+
+        // Verify key accounting invariants:
+        // 1) Non-zero opening + Nov debit rolled into idle 2025-12 and parent 1122.
+        assertBalance(ledgerId, "2025-12", arLeaf, "840", "0", "840", "0");
+        assertBalance(ledgerId, "2025-12", arParent, "840", "0", "840", "0");
+        // 2) Revenue in 2025-11 has period_debit=140 (transfer) but operating_debit=0, operating_credit=140.
+        Map<String, Object> novRev = jdbc.queryForMap("""
+                select period_debit_base, period_credit_base, operating_debit_base, operating_credit_base
+                from account_period_balance b
+                join accounting_period p on p.ledger_id = b.ledger_id and p.id = b.period_id
+                where b.ledger_id = ? and p.period_code = '2025-11' and b.account_id = ?
+                """, ledgerId, revenue);
+        assertThat((BigDecimal) novRev.get("period_debit_base")).isEqualByComparingTo("140");
+        assertThat((BigDecimal) novRev.get("period_credit_base")).isEqualByComparingTo("140");
+        assertThat((BigDecimal) novRev.get("operating_debit_base")).isEqualByComparingTo("0");
+        assertThat((BigDecimal) novRev.get("operating_credit_base")).isEqualByComparingTo("140");
+        // 3) Idle 2026-02 carries both USD (debit 840 / credit 70) and CNY (debit 50) on parent & leaf.
+        assertBalance(ledgerId, "2026-02", arLeaf, "890", "70", "890", "70");
+        assertBalance(ledgerId, "2026-02", arParent, "890", "70", "890", "70");
+
+        // Mid-period rebuild starting from 2026-01 must match full rebuild with zero diff on every column
+        // (verifies anchor inheritance and that opening_facts are not double-counted).
+        snapshotRebuilder.rebuildFrom(ledgerId, jan2026, mar2026);
+        for (String month : checkedMonths) {
+            assertThat(fullAccountBalanceSnapshot(ledgerId, month)).isEqualTo(fullAccounts.get(month));
+            assertThat(fullDimensionBalanceSnapshot(ledgerId, month)).isEqualTo(fullDims.get(month));
+        }
+    }
+
+    private List<Map<String, Object>> fullAccountBalanceSnapshot(UUID ledgerId, String periodCode) {
+        return jdbc.queryForList("""
+                select a.code, b.opening_debit_base, b.opening_credit_base,
+                    b.period_debit_base, b.period_credit_base,
+                    b.operating_debit_base, b.operating_credit_base,
+                    b.closing_debit_base, b.closing_credit_base
+                from account_period_balance b
+                join ledger_account a on a.ledger_id = b.ledger_id and a.id = b.account_id
+                join accounting_period p on p.ledger_id = b.ledger_id and p.id = b.period_id
+                where b.ledger_id = ? and p.period_code = ?
+                order by a.code
+                """, ledgerId, periodCode);
+    }
+
+    private List<Map<String, Object>> fullDimensionBalanceSnapshot(UUID ledgerId, String periodCode) {
+        return jdbc.queryForList("""
+                select a.code, dc.canonical_key, b.currency,
+                    b.opening_debit_original, b.opening_credit_original,
+                    b.period_debit_original, b.period_credit_original,
+                    b.closing_debit_original, b.closing_credit_original,
+                    b.opening_debit_base, b.opening_credit_base,
+                    b.period_debit_base, b.period_credit_base,
+                    b.operating_debit_base, b.operating_credit_base,
+                    b.closing_debit_base, b.closing_credit_base
+                from dimension_period_balance b
+                join ledger_account a on a.ledger_id = b.ledger_id and a.id = b.account_id
+                join accounting_period p on p.ledger_id = b.ledger_id and p.id = b.period_id
+                join dimension_combination dc on dc.ledger_id = b.ledger_id and dc.id = b.dimension_combination_id
+                where b.ledger_id = ? and p.period_code = ?
+                order by a.code, dc.canonical_key, b.currency
+                """, ledgerId, periodCode);
     }
 
     private List<VoucherRequests.Create> createThresholdCrossingRequests(UUID actorId, UUID ledgerId) {

@@ -9,7 +9,7 @@ import org.springframework.stereotype.Component;
 public class DimensionBalanceSnapshotRebuilder {
 
     private static final String REBUILD_SQL = """
-            with recursive input as (
+            with input as (
                 select cast(? as uuid) ledger_id, cast(? as uuid) source_period_id,
                     cast(? as uuid) through_period_id, cast(? as jsonb) scope
             ), scope_keys as materialized (
@@ -34,7 +34,7 @@ public class DimensionBalanceSnapshotRebuilder {
                 join source_period source on source.ledger_id = p.ledger_id
                 where p.period_code < source.source_period_code
                 order by p.period_code desc limit 1
-            ) %s, leaf_accounts as (
+            ) %s, leaf_accounts as materialized (
                 select a.id account_id
                 from source_accounts a
                 join input i on i.ledger_id = a.ledger_id
@@ -80,14 +80,23 @@ public class DimensionBalanceSnapshotRebuilder {
                     sum(credit_base) opening_credit_base
                 from opening_lines
                 group by account_id, dimension_combination_id, currency
+            ), seed_openings as materialized (
+                select account_id, dimension_combination_id, currency,
+                    opening_debit_original, opening_credit_original,
+                    opening_debit_base, opening_credit_base
+                from anchor
+                union all
+                select account_id, dimension_combination_id, currency,
+                    opening_debit_original, opening_credit_original,
+                    opening_debit_base, opening_credit_base
+                from opening_facts
+                where not exists (select 1 from previous_period)
             ), voucher_lines as materialized (
-                select v.period_id, v.accounting_role, vl.account_id, vl.currency, vl.side,
-                    vl.original_amount, vl.base_amount,
+                select vl.ledger_id, vl.period_id, vl.period_no, vl.period_status status, vl.accounting_role,
+                    vl.account_id, vl.currency, vl.side, vl.original_amount, vl.base_amount,
                     coalesce(vl.dimension_combination_id, fallback.id) dimension_combination_id
-                from voucher v
-                join input i on i.ledger_id = v.ledger_id
-                join periods p on p.period_id = v.period_id
-                join source_lines vl on vl.ledger_id = v.ledger_id and vl.voucher_id = v.id
+                from source_lines vl
+                join input i on i.ledger_id = vl.ledger_id
                 left join lateral (
                     select combination.id
                     from dimension_combination combination
@@ -101,14 +110,13 @@ public class DimensionBalanceSnapshotRebuilder {
                       ), '')
                     offset 0
                 ) fallback on vl.dimension_combination_id is null
-                where v.status = 'POSTED' and v.deleted_at is null
-                  and (i.scope is null or exists (select 1 from scope_keys key
+                where (i.scope is null or exists (select 1 from scope_keys key
                     where key.account_id = vl.account_id
                       and key.combination_id = coalesce(vl.dimension_combination_id, fallback.id)
                       and key.currency = vl.currency))
                   and coalesce(vl.dimension_combination_id, fallback.id) is not null
-            ), movements as materialized (
-                select period_id, account_id, dimension_combination_id, currency,
+            ), raw_movements as materialized (
+                select ledger_id, period_id, period_no, status, account_id, dimension_combination_id, currency,
                     sum(case when side = 'DEBIT' then original_amount else 0 end) period_debit_original,
                     sum(case when side = 'CREDIT' then original_amount else 0 end) period_credit_original,
                     sum(case when side = 'DEBIT' then base_amount else 0 end) period_debit_base,
@@ -118,65 +126,89 @@ public class DimensionBalanceSnapshotRebuilder {
                     sum(case when accounting_role = 'OPERATING' and side = 'CREDIT'
                              then base_amount else 0 end) operating_credit_base
                 from voucher_lines
-                group by period_id, account_id, dimension_combination_id, currency
+                group by ledger_id, period_id, period_no, status, account_id, dimension_combination_id, currency
+            ), movements as materialized (
+                select m.*
+                from raw_movements m
+                where not exists (
+                    select 1 from ledger_account child
+                    where child.ledger_id = m.ledger_id and child.parent_id = m.account_id)
             ), keys as materialized (
-                select account_id, dimension_combination_id, currency from anchor
-                union
-                select account_id, dimension_combination_id, currency from opening_facts
-                union
-                select account_id, dimension_combination_id, currency from movements
+                select account_id, dimension_combination_id, currency, min(first_period_no) first_period_no
+                from (
+                    select account_id, dimension_combination_id, currency, 1::bigint first_period_no
+                    from seed_openings
+                    union all
+                    select account_id, dimension_combination_id, currency, min(period_no) first_period_no
+                    from movements
+                    group by account_id, dimension_combination_id, currency
+                ) seen
+                group by account_id, dimension_combination_id, currency
             ), leaf_keys as materialized (
-                select keys.* from keys join leaf_accounts leaf on leaf.account_id = keys.account_id
+                select keys.* from keys where keys.account_id in (select account_id from leaf_accounts)
+            ), period_facts as (
+                select ledger_id, period_id, period_no, status, account_id, dimension_combination_id, currency,
+                    sum(seed_debit_original) seed_debit_original,
+                    sum(seed_credit_original) seed_credit_original,
+                    sum(period_debit_original) period_debit_original,
+                    sum(period_credit_original) period_credit_original,
+                    sum(seed_debit_base) seed_debit_base,
+                    sum(seed_credit_base) seed_credit_base,
+                    sum(period_debit_base) period_debit_base,
+                    sum(period_credit_base) period_credit_base,
+                    sum(operating_debit_base) operating_debit_base,
+                    sum(operating_credit_base) operating_credit_base
+                from (
+                    select p.ledger_id, p.period_id, p.period_no, p.status,
+                        key.account_id, key.dimension_combination_id, key.currency,
+                        0::numeric seed_debit_original, 0::numeric seed_credit_original,
+                        0::numeric period_debit_original, 0::numeric period_credit_original,
+                        0::numeric seed_debit_base, 0::numeric seed_credit_base,
+                        0::numeric period_debit_base, 0::numeric period_credit_base,
+                        0::numeric operating_debit_base, 0::numeric operating_credit_base
+                    from periods p
+                    join leaf_keys key on p.period_no >= key.first_period_no
+                    union all
+                    select p.ledger_id, p.period_id, p.period_no, p.status,
+                        s.account_id, s.dimension_combination_id, s.currency,
+                        s.opening_debit_original, s.opening_credit_original,
+                        0::numeric, 0::numeric,
+                        s.opening_debit_base, s.opening_credit_base,
+                        0::numeric, 0::numeric, 0::numeric, 0::numeric
+                    from periods p
+                    join seed_openings s on p.period_no = 1
+                    join leaf_accounts leaf on leaf.account_id = s.account_id
+                    union all
+                    select m.ledger_id, m.period_id, m.period_no, m.status,
+                        m.account_id, m.dimension_combination_id, m.currency,
+                        0::numeric, 0::numeric,
+                        m.period_debit_original, m.period_credit_original,
+                        0::numeric, 0::numeric,
+                        m.period_debit_base, m.period_credit_base,
+                        m.operating_debit_base, m.operating_credit_base
+                    from movements m
+                ) combined
+                group by ledger_id, period_id, period_no, status, account_id, dimension_combination_id, currency
             ), leaf_rollup as (
-                select p.ledger_id, p.period_id, p.period_no, p.status,
-                    key.account_id, key.dimension_combination_id, key.currency,
-                    coalesce(anchor.opening_debit_original, opening.opening_debit_original, 0::numeric)
+                select ledger_id, period_id, period_no, status, account_id, dimension_combination_id, currency,
+                    sum(seed_debit_original + period_debit_original) over w - period_debit_original
                         opening_debit_original,
-                    coalesce(anchor.opening_credit_original, opening.opening_credit_original, 0::numeric)
+                    sum(seed_credit_original + period_credit_original) over w - period_credit_original
                         opening_credit_original,
-                    coalesce(movement.period_debit_original, 0::numeric) period_debit_original,
-                    coalesce(movement.period_credit_original, 0::numeric) period_credit_original,
-                    coalesce(anchor.opening_debit_base, opening.opening_debit_base, 0::numeric) opening_debit_base,
-                    coalesce(anchor.opening_credit_base, opening.opening_credit_base, 0::numeric) opening_credit_base,
-                    coalesce(movement.period_debit_base, 0::numeric) period_debit_base,
-                    coalesce(movement.period_credit_base, 0::numeric) period_credit_base,
-                    coalesce(movement.operating_debit_base, 0::numeric) operating_debit_base,
-                    coalesce(movement.operating_credit_base, 0::numeric) operating_credit_base
-                from periods p
-                join leaf_keys key on true
-                left join anchor on anchor.account_id = key.account_id
-                    and anchor.dimension_combination_id = key.dimension_combination_id
-                    and anchor.currency = key.currency
-                left join opening_facts opening on opening.account_id = key.account_id
-                    and opening.dimension_combination_id = key.dimension_combination_id
-                    and opening.currency = key.currency
-                    and not exists (select 1 from previous_period)
-                left join movements movement on movement.period_id = p.period_id
-                    and movement.account_id = key.account_id
-                    and movement.dimension_combination_id = key.dimension_combination_id
-                    and movement.currency = key.currency
-                where p.period_no = 1
-
-                union all
-
-                select p.ledger_id, p.period_id, p.period_no, p.status,
-                    previous.account_id, previous.dimension_combination_id, previous.currency,
-                    previous.opening_debit_original + previous.period_debit_original,
-                    previous.opening_credit_original + previous.period_credit_original,
-                    coalesce(movement.period_debit_original, 0::numeric),
-                    coalesce(movement.period_credit_original, 0::numeric),
-                    previous.opening_debit_base + previous.period_debit_base,
-                    previous.opening_credit_base + previous.period_credit_base,
-                    coalesce(movement.period_debit_base, 0::numeric),
-                    coalesce(movement.period_credit_base, 0::numeric),
-                    coalesce(movement.operating_debit_base, 0::numeric),
-                    coalesce(movement.operating_credit_base, 0::numeric)
-                from leaf_rollup previous
-                join periods p on p.ledger_id = previous.ledger_id and p.period_no = previous.period_no + 1
-                left join movements movement on movement.period_id = p.period_id
-                    and movement.account_id = previous.account_id
-                    and movement.dimension_combination_id = previous.dimension_combination_id
-                    and movement.currency = previous.currency
+                    period_debit_original,
+                    period_credit_original,
+                    sum(seed_debit_base + period_debit_base) over w - period_debit_base opening_debit_base,
+                    sum(seed_credit_base + period_credit_base) over w - period_credit_base opening_credit_base,
+                    period_debit_base,
+                    period_credit_base,
+                    operating_debit_base,
+                    operating_credit_base
+                from period_facts
+                window w as (
+                    partition by account_id, dimension_combination_id, currency
+                    order by period_no
+                    rows between unbounded preceding and current row
+                )
             )
             insert into dimension_period_balance (
                 ledger_id, period_id, account_id, dimension_combination_id, currency,
